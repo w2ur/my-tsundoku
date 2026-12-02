@@ -63,6 +63,8 @@ describe("validateResult properties", () => {
         expect(r.threads.length).toBeLessThanOrEqual(3);
         expect(r.threads.every((t) => t.bookIds.length >= 2 && t.bookIds.length <= 4)).toBe(true);
         expect(r.next.every((n) => n.reason.length <= 240)).toBe(true);
+        const placed = new Set([...r.next.map((n) => n.bookId), ...r.threads.flatMap((t) => t.bookIds)]);
+        expect(r.unknown.some((id) => placed.has(id))).toBe(false);
       }),
       { numRuns: 500 },
     );

@@ -77,7 +77,8 @@ export function validateResult(
   }
 
   if (Array.isArray(raw.unknown)) {
-    const known = new Set<string>();
+    // A book already suggested or placed in a thread is not also "not recognised".
+    const known = new Set<string>([...out.next.map((n) => n.bookId), ...out.threads.flatMap((t) => t.bookIds)]);
     for (const short of raw.unknown) {
       const b = resolve(short);
       if (b && !known.has(b.id)) {

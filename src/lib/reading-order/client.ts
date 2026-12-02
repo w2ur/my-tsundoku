@@ -48,15 +48,18 @@ async function fetchEnabled(token: string): Promise<boolean> {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
-  if (!response.ok) return false;
+  // Only a definite answer is final: a 403 or a 200. Anything else (a 401 from the server's session-check
+  // timeout, a 5xx) is a failed check, so it throws and the entry is forgotten.
+  if (response.status === 403) return false;
+  if (!response.ok) throw new Error("check failed");
   const body: unknown = await response.json();
   return typeof body === "object" && body !== null && (body as { enabled?: unknown }).enabled === true;
 }
 
 /**
  * One GET per page load for a signed-in user (the promise is kept per user id).
- * False on any error. A rejected request is forgotten, so a later mount retries; a non-ok
- * response is remembered as false until the page is reloaded.
+ * False on any error. Only a 200 answer and a 403 are remembered until the page is reloaded; a
+ * rejected request, a 401 and any other status are forgotten, so a later mount asks again.
  */
 export async function isReadingOrderEnabled(): Promise<boolean> {
   try {

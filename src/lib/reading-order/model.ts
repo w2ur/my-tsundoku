@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 
-export type ModelErrorKind = "refusal" | "max_tokens" | "timeout" | "bad_output" | "api";
+export type ModelErrorKind = "refusal" | "max_tokens" | "timeout" | "bad_output" | "api" | "unexpected";
 
 /**
  * The only error the route sees from the model call. Messages are fixed text:
@@ -12,12 +12,19 @@ export class ModelError extends Error {
   readonly status?: number;
   /** The API's error type string (for instance `invalid_request_error`), for the log. */
   readonly errorType?: string;
-  constructor(kind: ModelErrorKind, message: string, detail: { status?: number; errorType?: string } = {}) {
+  /** Class name of an unexpected throw, for the log. Never its message. */
+  readonly errorClass?: string;
+  constructor(
+    kind: ModelErrorKind,
+    message: string,
+    detail: { status?: number; errorType?: string; errorClass?: string } = {},
+  ) {
     super(message);
     this.name = "ModelError";
     this.kind = kind;
     this.status = detail.status;
     this.errorType = detail.errorType;
+    this.errorClass = detail.errorClass;
   }
 }
 
@@ -63,7 +70,9 @@ export async function callModel(
         errorType,
       });
     }
-    throw new ModelError("api", "Model call failed");
+    throw new ModelError("unexpected", "Model call failed", {
+      errorClass: error instanceof Error ? error.constructor.name : typeof error,
+    });
   }
 
   if (response.stop_reason === "refusal") throw new ModelError("refusal", "Model refused the request");

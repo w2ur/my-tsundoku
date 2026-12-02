@@ -40,7 +40,8 @@ interface LogFields {
   outputTokens?: number;
   books?: number;
   truncated?: boolean;
-  kind?: ModelErrorKind | "unexpected";
+  skipped?: number;
+  kind?: ModelErrorKind;
   errorClass?: string;
   model?: string;
   fallback?: boolean;
@@ -100,7 +101,7 @@ export async function handleReadingOrder(req: Request, deps: HandlerDeps): Promi
     }
     const parsed = parseRequest(body, started);
     if (!parsed.ok) return reply(parsed.error, parsed.status);
-    const counts = { books: parsed.books.length, truncated: parsed.truncated };
+    const counts = { books: parsed.books.length, truncated: parsed.truncated, skipped: parsed.skipped };
 
     const who = await session(req.headers.get("authorization"));
     if (!who) return reply("unauthorized", 401, counts);
@@ -117,6 +118,7 @@ export async function handleReadingOrder(req: Request, deps: HandlerDeps): Promi
           kind: error.kind,
           upstreamStatus: error.status,
           errorType: error.errorType,
+          errorClass: error.errorClass,
         });
       }
       const errorClass = error instanceof Error ? error.constructor.name : typeof error;

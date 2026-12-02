@@ -73,6 +73,8 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
   // The books are resolved at render time, so a title edited or a book moved since the
   // answer was stored shows as it is now, and a book that left the pile disappears.
   const pile = useMemo(() => new Map(books.filter((b) => b.stage === "tsundoku").map((b) => [b.id, b])), [books]);
+  // A book the reader has started is no longer "read next": it is left out of the order and the threads.
+  const unread = useMemo(() => new Map([...pile].filter(([, b]) => !b.isReading)), [pile]);
 
   useEffect(() => {
     let live = true;
@@ -150,11 +152,11 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
   const canRetry = status.kind !== "error" || status.error !== "pile_too_small";
 
   const next = (last?.result.next ?? []).flatMap((item) => {
-    const book = pile.get(item.bookId);
+    const book = unread.get(item.bookId);
     return book ? [{ book, item }] : [];
   });
   const threads = (last?.result.threads ?? []).flatMap((thread) => {
-    const members = thread.bookIds.flatMap((id) => pile.get(id) ?? []);
+    const members = thread.bookIds.flatMap((id) => unread.get(id) ?? []);
     return members.length >= 2 ? [{ thread, members }] : [];
   });
   const unknown = (last?.result.unknown ?? []).flatMap((id) => pile.get(id) ?? []);
@@ -240,7 +242,7 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
                 <>
                   {last.truncated && <p className="text-sm text-muted">{t("readingOrder_truncated")}</p>}
 
-                  {next.length === 0 ? (
+                  {next.length === 0 && threads.length === 0 ? (
                     <p className="text-sm text-muted">{t("readingOrder_emptyResult")}</p>
                   ) : (
                   <ol role="list" className="space-y-2 list-none p-0">

@@ -195,6 +195,44 @@ describe("isReadingOrderEnabled", () => {
   });
 });
 
+describe("isReadingOrderEnabled caching by status", () => {
+  // Regression: cff1bff — any non-ok response was cached as false for the life of the page, so a 401 from
+  // the server's session-check timeout hid the entry until a reload.
+  it("a 401 is not remembered: the next call asks again", async () => {
+    fetchMock.mockResolvedValueOnce(reply(401, { error: "unauthorized" }));
+    expect(await isReadingOrderEnabled()).toBe(false);
+    await new Promise((r) => setTimeout(r, 0));
+    fetchMock.mockResolvedValue(reply(200, { enabled: true }));
+    expect(await isReadingOrderEnabled()).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("a 500 is not remembered", async () => {
+    fetchMock.mockResolvedValueOnce(reply(500, { error: "internal" }));
+    expect(await isReadingOrderEnabled()).toBe(false);
+    await new Promise((r) => setTimeout(r, 0));
+    fetchMock.mockResolvedValue(reply(200, { enabled: true }));
+    expect(await isReadingOrderEnabled()).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("a 403 is remembered", async () => {
+    fetchMock.mockResolvedValue(reply(403, { error: "forbidden" }));
+    expect(await isReadingOrderEnabled()).toBe(false);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(await isReadingOrderEnabled()).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a 200 {enabled:false} is remembered", async () => {
+    fetchMock.mockResolvedValue(reply(200, { enabled: false }));
+    expect(await isReadingOrderEnabled()).toBe(false);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(await isReadingOrderEnabled()).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("getLast / setLast", () => {
   it("round-trips the stored answer and ignores a malformed row", async () => {
     expect(await getLast()).toBeNull();

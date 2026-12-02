@@ -187,11 +187,14 @@ describe("callModel", () => {
     expect(err.cause).toBeUndefined();
   });
 
-  it("wraps a non-SDK throw as ModelError(api)", async () => {
+  // Changed intent: a non-SDK throw used to be called "api" with no status; it is now "unexpected"
+  // and carries its class name, so the log can tell it from an upstream API failure.
+  it("a non-API throw is classified unexpected with its class name", async () => {
     h.create.mockRejectedValue(new TypeError("boom SECRET-BOOK-TITLE"));
     const err = await callModel(input, cfg).catch((x) => x);
     expect(err).toBeInstanceOf(ModelError);
-    expect(err.kind).toBe("api");
+    expect(err.kind).toBe("unexpected");
+    expect(err.errorClass).toBe("TypeError");
     expect(err.message).not.toContain("SECRET-BOOK-TITLE");
   });
 

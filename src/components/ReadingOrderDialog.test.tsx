@@ -166,6 +166,26 @@ describe("ReadingOrderDialog", () => {
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 
+  it("a suggested book that is now being read is not listed", async () => {
+    await setLast({ at: 1, result: RESULT, truncated: false });
+    open(BOOKS.map((b) => (b.id === "a" ? { ...b, isReading: true } : b)));
+    await screen.findByText("Reason for bravo.");
+    expect(screen.queryByText("Reason for alpha.")).not.toBeInTheDocument();
+    // The thread keeps one unread book only, so it is not shown.
+    expect(screen.queryByText("A thread")).not.toBeInTheDocument();
+  });
+
+  it("an answer with no next but a live thread shows the thread and not the empty line", async () => {
+    await setLast({
+      at: 1,
+      result: { next: [], threads: [{ title: "A thread", bookIds: ["a", "b"], why: "Because they pair." }], unknown: [] },
+      truncated: false,
+    });
+    open();
+    expect(await screen.findByText("A thread")).toBeInTheDocument();
+    expect(screen.queryByText(/Aucun des livres proposés n'est encore dans votre pile/)).not.toBeInTheDocument();
+  });
+
   it("shows the current title, not the stored one", async () => {
     await setLast({ at: 1, result: RESULT, truncated: false });
     open(BOOKS.map((b) => (b.id === "a" ? { ...b, title: "Alpha renamed" } : b)));

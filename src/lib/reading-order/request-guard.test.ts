@@ -17,15 +17,17 @@ const mk = (i: number, over: Record<string, unknown> = {}) => ({
 const pile = (n: number) => Array.from({ length: n }, (_, i) => mk(i));
 
 describe("parseRequest", () => {
-  it("rejects a non-object, a missing list and a 10,000-character title", () => {
+  // Changed intent: a 10,000-character title used to fail the whole request; it now only skips that book
+  // (see the skipped-book tests below). The body-level checks stay fatal.
+  it("rejects a non-object and a missing list", () => {
     for (const body of [null, 5, "x", [], {}, { books: "x" }, { books: [], extra: 1 }]) {
       expect(parseRequest(body, NOW)).toEqual({ ok: false, status: 400, error: "bad_request" });
     }
-    const r = parseRequest({ books: [...pile(3), mk(9, { title: "a".repeat(10_000) })] }, NOW);
-    expect(r).toEqual({ ok: false, status: 400, error: "bad_request" });
   });
 
-  it("rejects malformed books: wrong types, empty or duplicate id, bad stage, non-finite date", () => {
+  // Changed intent: one malformed book used to answer 400 bad_request, so the reader could never get an
+  // answer again; it is now skipped and counted.
+  it("skips malformed books: wrong types, empty or duplicate id, bad stage, non-finite date", () => {
     const cases = [
       mk(1, { id: "" }),
       mk(1, { id: 3 }),
@@ -38,9 +40,38 @@ describe("parseRequest", () => {
       null,
     ];
     for (const c of cases) {
-      expect(parseRequest({ books: [...pile(3), c] }, NOW)).toMatchObject({ ok: false, error: "bad_request" });
+      const r = parseRequest({ books: [...pile(3), c] }, NOW);
+      expect(r).toMatchObject({ ok: true, skipped: 1, truncated: false });
+      if (r.ok) expect(r.books).toHaveLength(3);
     }
-    expect(parseRequest({ books: [mk(1), mk(1)] }, NOW)).toMatchObject({ ok: false, error: "bad_request" });
+    const dup = parseRequest({ books: [mk(1), mk(2), mk(1)] }, NOW);
+    expect(dup).toMatchObject({ ok: true, skipped: 1 });
+  });
+
+  // Regression: cff1bff — one over-limit book made parseRequest answer 400 bad_request on every attempt.
+  it("a book with an over-limit title is skipped and the rest is kept", () => {
+    const r = parseRequest({ books: [...pile(3), mk(9, { title: "a".repeat(10_000) })] }, NOW);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.skipped).toBe(1);
+    expect(r.books.map((b) => b.id)).toEqual(["b0", "b1", "b2"]);
+  });
+
+  it("a book with a non-finite createdAt is skipped", () => {
+    const r = parseRequest({ books: [...pile(3), mk(9, { createdAt: Infinity }), mk(8, { createdAt: Number.NaN })] }, NOW);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.skipped).toBe(2);
+    expect(r.books).toHaveLength(3);
+  });
+
+  it("skipping below the minimum pile answers pile_too_small", () => {
+    const r = parseRequest({ books: [mk(1), mk(2, { title: "a".repeat(10_000) }), mk(3, { stage: "x" })] }, NOW);
+    expect(r).toEqual({ ok: false, status: 400, error: "pile_too_small" });
+  });
+
+  it("counts nothing as skipped on a clean request", () => {
+    expect(parseRequest({ books: pile(3) }, NOW)).toMatchObject({ ok: true, skipped: 0 });
   });
 
   it("rejects more than 5,000 books", () => {

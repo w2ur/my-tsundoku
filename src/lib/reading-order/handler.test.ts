@@ -198,6 +198,28 @@ describe("handleReadingOrder", () => {
     expect(JSON.stringify(s.info.mock.calls)).not.toContain("Secret");
   });
 
+  it("a ModelError of kind unexpected is logged with its class name only", async () => {
+    const s = spies();
+    const { d } = deps({
+      callModel: vi.fn(async () => {
+        throw new ModelError("unexpected", "Model call failed", { errorClass: "TypeError" });
+      }),
+    });
+    const res = await handleReadingOrder(post({ books: BOOKS }), d);
+    expect(res.status).toBe(502);
+    expect(s.info.mock.calls[0][1]).toMatchObject({ kind: "unexpected", errorClass: "TypeError" });
+  });
+
+  it("logs how many books were skipped", async () => {
+    const s = spies();
+    const { d } = deps();
+    const bad = book("b9", "Titre Invalide Secret", "Auteur", { createdAt: "not a date" });
+    const res = await handleReadingOrder(post({ books: [...BOOKS, bad, null] }), d);
+    expect(res.status).toBe(200);
+    expect(s.info.mock.calls[0][1]).toMatchObject({ books: 3, skipped: 2, truncated: false });
+    expect(JSON.stringify(s.info.mock.calls)).not.toContain("Invalide");
+  });
+
   it("reads the clock once for the text: the model gets the text parseRequest bounded", async () => {
     let tick = NOW;
     const { d, callModel } = deps({ now: () => { const reading = tick; tick += 86_400_000; return reading; } });

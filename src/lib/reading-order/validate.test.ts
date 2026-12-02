@@ -37,6 +37,18 @@ describe("validateResult", () => {
     expect(r.unknown).toEqual([]);
   });
 
+  // Regression: cff1bff — one book could be both suggested and listed as "not recognised".
+  it("an id in both next and unknown is kept in next only", () => {
+    const r = validateResult({ next: [nx("p01")], threads: [], unknown: ["p01", "p02"] }, mk(3));
+    expect(r.next.map((n) => n.bookId)).toEqual(["book-1"]);
+    expect(r.unknown).toEqual(["book-2"]);
+  });
+
+  it("an id in both a thread and unknown is kept in the thread only", () => {
+    const r = validateResult({ next: [], threads: [{ title: "F", ids: ["p01", "p02"], why: "w" }], unknown: ["p02", "p03"] }, mk(3));
+    expect(r.unknown).toEqual(["book-3"]);
+  });
+
   it("drops a duplicate", () => {
     const r = validateResult({ next: [nx("p01"), nx("p01"), nx("p02")], threads: [], unknown: [] }, mk(3));
     expect(r.next.map((n) => n.bookId)).toEqual(["book-1", "book-2"]);

@@ -9,7 +9,7 @@ export const PROMPT_LIMITS = { title: 150, author: 80, userChars: 60_000 } as co
 const MAX_BOOKS = 5_000;
 
 export type ParseResult =
-  | { ok: true; books: ShelfBook[]; truncated: boolean }
+  | { ok: true; books: ShelfBook[]; truncated: boolean; skipped: number }
   | { ok: false; status: 400; error: "bad_request" | "pile_too_small" };
 
 const bad = (): ParseResult => ({ ok: false, status: 400, error: "bad_request" });
@@ -66,11 +66,16 @@ export function parseRequest(body: unknown, now: number): ParseResult {
   const list = (body as { books: unknown }).books;
   if (!Array.isArray(list) || list.length > MAX_BOOKS) return bad();
 
+  // An invalid entry (or a repeated id) is skipped, not fatal: one bad book must not shut the reader out.
   const books: ShelfBook[] = [];
   const seen = new Set<string>();
+  let skipped = 0;
   for (const raw of list) {
     const b = readBook(raw);
-    if (!b || seen.has(b.id)) return bad();
+    if (!b || seen.has(b.id)) {
+      skipped += 1;
+      continue;
+    }
     seen.add(b.id);
     books.push(b);
   }
@@ -97,5 +102,5 @@ export function parseRequest(body: unknown, now: number): ParseResult {
   }
 
   if (eligible(kept) < 2) return { ok: false, status: 400, error: "pile_too_small" };
-  return { ok: true, books: kept, truncated };
+  return { ok: true, books: kept, truncated, skipped };
 }

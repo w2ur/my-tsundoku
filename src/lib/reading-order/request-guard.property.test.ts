@@ -35,4 +35,41 @@ describe("parseRequest (property)", () => {
       { numRuns: 60 },
     );
   });
+
+  it("invalid entries mixed in never throw and never come back as books", () => {
+    const invalid = fc.oneof(
+      fc.jsonValue(),
+      fc.record({
+        id: fc.oneof(fc.string(), fc.integer(), fc.constant(null)),
+        title: fc.oneof(fc.string({ maxLength: 500 }), fc.integer()),
+        author: fc.oneof(fc.string({ maxLength: 300 }), fc.integer()),
+        stage: fc.oneof(fc.constantFrom("tsundoku", "bibliotheque", "revendre", "a_acheter"), fc.string()),
+        isReading: fc.oneof(fc.boolean(), fc.string()),
+        createdAt: fc.oneof(fc.integer(), fc.double(), fc.string()),
+      }),
+    );
+    fc.assert(
+      fc.property(body, fc.array(invalid, { maxLength: 20 }), (b, junk) => {
+        const books = [...junk, ...b.books];
+        let r: ReturnType<typeof parseRequest> | undefined;
+        expect(() => { r = parseRequest({ books }, NOW); }).not.toThrow();
+        if (r?.ok) {
+          const ids = r.books.map((x) => x.id);
+          expect(new Set(ids).size).toBe(ids.length);
+          for (const x of r.books) {
+            expect(typeof x.id === "string" && x.id !== "").toBe(true);
+            expect(["tsundoku", "bibliotheque", "revendre"]).toContain(x.stage);
+            expect(typeof x.isReading).toBe("boolean");
+            expect(Number.isFinite(x.createdAt)).toBe(true);
+            expect(Array.from(x.title).length).toBeLessThanOrEqual(PROMPT_LIMITS.title);
+            expect(Array.from(x.author).length).toBeLessThanOrEqual(PROMPT_LIMITS.author);
+          }
+          expect(r.skipped).toBeGreaterThanOrEqual(0);
+        } else if (r) {
+          expect(["pile_too_small", "bad_request"]).toContain(r.error);
+        }
+      }),
+      { numRuns: 100 },
+    );
+  });
 });
