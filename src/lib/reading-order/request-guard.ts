@@ -9,7 +9,6 @@ export const PROMPT_LIMITS = { title: 150, author: 80, userChars: 60_000 } as co
 const MAX_BOOKS = 5_000;
 
 const STAGES = ["tsundoku", "bibliotheque", "revendre"] as const;
-const DAY_MS = 864e5;
 
 export type ParseResult =
   | { ok: true; books: ShelfBook[]; truncated: boolean }
@@ -46,17 +45,6 @@ function readBook(raw: unknown): ShelfBook | null {
   };
 }
 
-/** Characters this book adds to the user text (a slight over-estimate is fine: the result is verified). */
-function weight(b: ShelfBook, now: number, idWidth: number): number {
-  const base = Array.from(`${b.title} — ${b.author}`).join("").length;
-  const days = String(Math.round((now - b.createdAt) / DAY_MS)).length;
-  let w = 0;
-  if (b.stage === "tsundoku") w += idWidth + 3 + base + 3 + days + 2 + (b.isReading ? 11 : 0);
-  else w += base + 1;
-  if (b.isReading) w += base + 1;
-  return w;
-}
-
 /** Books in the order they are given up: resold, then kept, then the pile from its end; readers last in each group. */
 function dropOrder(books: ShelfBook[]): ShelfBook[] {
   const oldestFirst = (a: ShelfBook, b: ShelfBook) => a.createdAt - b.createdAt;
@@ -67,6 +55,8 @@ function dropOrder(books: ShelfBook[]): ShelfBook[] {
   };
   return [...group("revendre", false), ...group("bibliotheque", false), ...group("tsundoku", true)];
 }
+
+const textLength = (books: ShelfBook[], now: number) => buildModelInput(books, now).user.length;
 
 const eligible = (books: ShelfBook[]) =>
   books.filter((b) => b.stage === "tsundoku" && !b.isReading).length;
@@ -88,26 +78,24 @@ export function parseRequest(body: unknown, now: number): ParseResult {
   }
 
   let kept = books;
-  let user = buildModelInput(kept, now).user;
   let truncated = false;
 
-  if (user.length > PROMPT_LIMITS.userChars) {
+  if (textLength(books, now) > PROMPT_LIMITS.userChars) {
     truncated = true;
+    // Removing a book always shortens the text, so the number of books given up is
+    // searched by bisection: the smallest prefix of the drop order that fits.
+    // About log2(n) real builds, never one per book, and no hand-kept line arithmetic.
     const order = dropOrder(books);
-    const idWidth = Math.max(2, String(books.length).length);
-    const dropped = new Set<string>();
-    let next = 0;
-    // Drop in chunks sized from per-book weights, then check with one real build; repeat on the remainder.
-    while (user.length > PROMPT_LIMITS.userChars && next < order.length) {
-      let need = user.length - PROMPT_LIMITS.userChars;
-      do {
-        const b = order[next++];
-        dropped.add(b.id);
-        need -= weight(b, now, idWidth);
-      } while (need > 0 && next < order.length);
-      kept = books.filter((b) => !dropped.has(b.id));
-      user = buildModelInput(kept, now).user;
+    let lo = 1; // dropping 0 books does not fit
+    let hi = order.length; // dropping all of them always fits
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      const gone = new Set(order.slice(0, mid).map((b) => b.id));
+      if (textLength(books.filter((b) => !gone.has(b.id)), now) <= PROMPT_LIMITS.userChars) hi = mid;
+      else lo = mid + 1;
     }
+    const gone = new Set(order.slice(0, lo).map((b) => b.id));
+    kept = books.filter((b) => !gone.has(b.id));
   }
 
   if (eligible(kept) < 2) return { ok: false, status: 400, error: "pile_too_small" };

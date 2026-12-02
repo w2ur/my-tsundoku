@@ -135,4 +135,39 @@ describe("parseRequest", () => {
     // books being read in the library go last, but the pile of 2 survives
     if (r.ok) expect(r.books.filter((b) => b.stage === "tsundoku")).toHaveLength(2);
   });
+
+  describe("minimal cut", () => {
+    type B = ReturnType<typeof mk>;
+    const cjk = (i: number, over: Record<string, unknown> = {}) => mk(i, { title: "書".repeat(150), ...over });
+    const stages: Stage[] = ["tsundoku", "bibliotheque", "revendre"];
+    // Distinct three-digit ages, so lines of one class have one length and the drop order is unambiguous.
+    const mixed = Array.from({ length: 600 }, (_, i) =>
+      cjk(i, { stage: stages[i % 3], isReading: i % 17 === 0, createdAt: NOW - (100 + i) * 864e5 }));
+    // The book given up last, by the documented order, in each scenario.
+    const lastDropped: Array<[string, B[], (dropped: B[]) => B]> = [
+      ["600 pile books", Array.from({ length: 600 }, (_, i) => cjk(i)), (d) => d[0]],
+      ["5,000 pile books", Array.from({ length: 5000 }, (_, i) => cjk(i)), (d) => d[0]],
+      [
+        "mixed pile, library and to-sell books",
+        mixed,
+        (d) => d.filter((b) => b.stage === "bibliotheque" && !b.isReading).sort((x, y) => y.createdAt - x.createdAt)[0],
+      ],
+    ];
+    it.each(lastDropped)("keeps as many books as fit: adding back the next dropped book exceeds the ceiling (%s)", (_n, books, pick) => {
+      const r = parseRequest({ books }, NOW);
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      expect(r.truncated).toBe(true);
+      const kept = new Set(r.books.map((b) => b.id));
+      const dropped = books.filter((b) => !kept.has(b.id));
+      if (books === mixed) {
+        expect(r.books.some((b) => b.stage === "revendre")).toBe(false);
+        expect(dropped.some((b) => b.stage === "bibliotheque")).toBe(true);
+      }
+      const next = pick(dropped);
+      const cutTitle = { ...next, title: Array.from(next.title).slice(0, PROMPT_LIMITS.title).join("") };
+      expect(buildModelInput(r.books, NOW).user.length).toBeLessThanOrEqual(PROMPT_LIMITS.userChars);
+      expect(buildModelInput([...r.books, cutTitle], NOW).user.length).toBeGreaterThan(PROMPT_LIMITS.userChars);
+    });
+  });
 });
