@@ -206,6 +206,40 @@ describe("ReadingOrderDialog", () => {
     expect(document.body.style.overflow).toBe("");
   });
 
+  it("keeps Tab inside the dialog while it is loading", async () => {
+    fetchMock.mockReturnValue(new Promise(() => undefined));
+    open();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Demander" }));
+    const ask = screen.getByRole("button", { name: "Demander" });
+    const close = screen.getByRole("button", { name: "Fermer" });
+    expect(ask).toHaveAttribute("aria-disabled", "true");
+    expect(ask).toHaveFocus();
+    await user.tab();
+    expect(close).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(ask).toHaveFocus();
+  });
+
+  it("stores an answer that arrives after the dialog was closed, and shows it on reopening", async () => {
+    const realPut = db.settings.put.bind(db.settings);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const put = vi.spyOn(db.settings, "put").mockImplementation(((...args: Parameters<typeof realPut>) =>
+      gate.then(() => realPut(...args))) as typeof realPut);
+    fetchMock.mockResolvedValue(answer());
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Demander" }));
+    await waitFor(() => expect(put).toHaveBeenCalled());
+    cleanup(); // closed between the answer and the end of the write
+    release();
+    await waitFor(async () => expect((await db.settings.get("readingOrder:last"))?.value).toBeDefined());
+    put.mockRestore();
+    open();
+    expect(await screen.findByText("Reason for alpha.")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("moves focus into the dialog on open", async () => {
     open();
     await screen.findByRole("button", { name: "Demander" });

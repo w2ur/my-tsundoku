@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
+import { motion } from "motion/react";
 import type { Book } from "@/lib/types";
 import type { Basis } from "@/lib/reading-order/types";
 import type { TranslationKeys } from "@/lib/i18n";
@@ -38,7 +39,8 @@ const ERROR_KEY: Record<ReadingOrderErrorKind, TranslationKeys> = {
   failed: "readingOrder_error_failed",
 };
 
-const FOCUSABLE = 'button:not([aria-disabled="true"]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+// aria-disabled buttons stay in the list: they are still focusable, and the trap must know them.
+const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
 type Status = { kind: "idle" } | { kind: "loading" } | { kind: "error"; error: ReadingOrderErrorKind };
 
@@ -132,6 +134,7 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
       if (controller.signal.aborted) return;
       const stored = { at: Date.now(), ...answer };
       await setLast(stored).catch(() => undefined); // a full disk must not hide the answer
+      if (controller.signal.aborted) return; // closed meanwhile: the answer is stored, the state is gone
       setLastState(stored);
       setStatus({ kind: "idle" });
     } catch (error) {
@@ -166,14 +169,20 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
     : "bg-forest text-paper hover:opacity-90";
 
   return createPortal(
-    <div
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.2, ease: "easeOut" }}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-ink/30"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div
+      <motion.div
         ref={panelRef}
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ type: "spring", stiffness: 300, damping: 30 }}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -283,8 +292,8 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
             </>
           )}
         </div>
-      </div>
-    </div>,
+      </motion.div>
+    </motion.div>,
     document.body
   );
 }
