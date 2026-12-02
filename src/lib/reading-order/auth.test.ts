@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from "vitest";
-import { verifyBearer } from "./auth";
+import { verifyBearer, SESSION_CHECK_TIMEOUT_MS } from "./auth";
 
 const cfg = (fetchImpl: typeof fetch) => ({
   url: "https://proj.supabase.co",
@@ -71,5 +71,27 @@ describe("verifyBearer", () => {
   it("returns null on a 200 whose body is not JSON", async () => {
     const f = vi.fn(async () => new Response("<html>", { status: 200 })) as unknown as typeof fetch;
     expect(await verifyBearer("Bearer t", cfg(f))).toBeNull();
+  });
+
+  it("aborts the session check after 3 s", async () => {
+    expect(SESSION_CHECK_TIMEOUT_MS).toBe(3_000);
+    const spy = vi.spyOn(AbortSignal, "timeout");
+    await verifyBearer("Bearer t", cfg(ok({ id: "u" })));
+    expect(spy).toHaveBeenCalledWith(3_000);
+    spy.mockRestore();
+  });
+
+  it("returns null when the fetch is aborted by its signal", async () => {
+    const f = vi.fn(
+      (_u: string, init: RequestInit) =>
+        new Promise((_res, rej) => {
+          init.signal?.addEventListener("abort", () => rej(new DOMException("aborted", "TimeoutError")));
+        }),
+    ) as unknown as typeof fetch;
+    vi.useFakeTimers();
+    const p = verifyBearer("Bearer t", cfg(f));
+    await vi.advanceTimersByTimeAsync(3_001);
+    expect(await p).toBeNull();
+    vi.useRealTimers();
   });
 });

@@ -25,6 +25,9 @@ vi.mock("@anthropic-ai/sdk", () => {
 import Anthropic from "@anthropic-ai/sdk";
 import { callModel, ModelError } from "./model";
 
+// Captured at module scope, before any beforeEach empties the array.
+const ctorCallsAtImport = h.ctorOpts.length;
+
 type MockErrors = {
   APIError: new (m: string) => Error & { status?: number };
   APIConnectionTimeoutError: new (m: string) => Error;
@@ -144,8 +147,7 @@ describe("callModel", () => {
     expect(err.message).not.toContain("SECRET-BOOK-TITLE");
   });
 
-  it("does not need an API key to import the module", async () => {
-    // Construction happens inside callModel: the mock saw no constructor call at import time.
-    expect(h.ctorOpts).toEqual([]);
+  it("does not construct the SDK client at import time (CI has no key)", () => {
+    expect(ctorCallsAtImport).toBe(0);
   });
 });

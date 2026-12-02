@@ -1,3 +1,6 @@
+/** The route has 60 s in total and the model call alone may take 50: the session check gets 3. */
+export const SESSION_CHECK_TIMEOUT_MS = 3_000;
+
 const BEARER = /^bearer ([^\s]+)$/i;
 
 /**
@@ -19,7 +22,7 @@ export async function verifyBearer(
     const res = await doFetch(`${cfg.url}/auth/v1/user`, {
       headers: { apikey: cfg.anonKey, Authorization: `Bearer ${token}` },
       cache: "no-store",
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(SESSION_CHECK_TIMEOUT_MS),
     });
     if (res.status !== 200) return null;
     const body: unknown = await res.json();
