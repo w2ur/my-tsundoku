@@ -40,8 +40,14 @@ interface LogFields {
   outputTokens?: number;
   books?: number;
   truncated?: boolean;
-  kind?: ModelErrorKind;
+  kind?: ModelErrorKind | "unexpected";
   errorClass?: string;
+  model?: string;
+  fallback?: boolean;
+  returned?: number;
+  next?: number;
+  upstreamStatus?: number;
+  errorType?: string;
 }
 
 /**
@@ -51,6 +57,7 @@ interface LogFields {
  * line per POST carries counts and durations only.
  */
 export async function handleReadingOrder(req: Request, deps: HandlerDeps): Promise<Response> {
+  // One reading per request: the text measured against the size bound is the text sent.
   const started = deps.now();
   const log = (fields: LogFields) => {
     // One line per POST; a GET is logged only when it ends in an unexpected exception.
@@ -63,6 +70,7 @@ export async function handleReadingOrder(req: Request, deps: HandlerDeps): Promi
   };
 
   try {
+    // The route exports only GET and POST, so this guards other callers of handleReadingOrder.
     if (req.method !== "GET" && req.method !== "POST") {
       return json({ error: "method_not_allowed" }, 405, { Allow: "GET, POST" });
     }
@@ -90,7 +98,7 @@ export async function handleReadingOrder(req: Request, deps: HandlerDeps): Promi
     } catch {
       return reply("bad_request", 400);
     }
-    const parsed = parseRequest(body, deps.now());
+    const parsed = parseRequest(body, started);
     if (!parsed.ok) return reply(parsed.error, parsed.status);
     const counts = { books: parsed.books.length, truncated: parsed.truncated };
 
@@ -98,20 +106,33 @@ export async function handleReadingOrder(req: Request, deps: HandlerDeps): Promi
     if (!who) return reply("unauthorized", 401, counts);
     if (!isAllowed(who.userId, env.READING_ORDER_USER_IDS)) return reply("forbidden", 403, counts);
 
-    const { system, user, schema, shortToBook } = buildModelInput(parsed.books, deps.now());
+    const { system, user, schema, shortToBook } = buildModelInput(parsed.books, started);
     let answer;
     try {
       answer = await deps.callModel({ system, user, schema }, { apiKey });
     } catch (error) {
-      const kind: ModelErrorKind = error instanceof ModelError ? error.kind : "api";
-      return reply("model_failed", 502, { ...counts, kind });
+      if (error instanceof ModelError) {
+        return reply("model_failed", 502, {
+          ...counts,
+          kind: error.kind,
+          upstreamStatus: error.status,
+          errorType: error.errorType,
+        });
+      }
+      const errorClass = error instanceof Error ? error.constructor.name : typeof error;
+      return reply("model_failed", 502, { ...counts, kind: "unexpected", errorClass });
     }
 
     const result = validateResult(answer.raw, shortToBook);
+    const proposed = (answer.raw as { next?: unknown } | null)?.next;
     log({
       outcome: "ok",
       status: 200,
       ...counts,
+      model: answer.model,
+      fallback: answer.fallback,
+      returned: Array.isArray(proposed) ? proposed.length : 0,
+      next: result.next.length,
       inputTokens: answer.usage.input,
       outputTokens: answer.usage.output,
     });

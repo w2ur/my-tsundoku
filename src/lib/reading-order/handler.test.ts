@@ -45,6 +45,8 @@ function deps(over: Partial<HandlerDeps> = {}) {
   const callModel = vi.fn(async () => ({
     raw: { next: [{ id: "p01", reason: "Parce que.", basis: "cycle" }, { id: "ZZZ", reason: "x", basis: "cycle" }], threads: [], unknown: [] },
     usage: { input: 100, output: 20 },
+    model: "claude-sonnet-5-5",
+    fallback: false,
   }));
   const d = { env: ENV, verifyBearer, callModel, now: () => NOW, ...over } as HandlerDeps;
   return { d, verifyBearer, callModel };
@@ -144,6 +146,70 @@ describe("handleReadingOrder", () => {
     expect(callModel).not.toHaveBeenCalled();
   });
 
+  it("logs the upstream status and error type of an API failure, never its message", async () => {
+    const s = spies();
+    const failing = new ModelError("api", "Model call failed (status 400)", { status: 400, errorType: "invalid_request_error" });
+    const { d } = deps({ callModel: vi.fn(async () => { throw failing; }) });
+    const res = await handleReadingOrder(post({ books: BOOKS }), d);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "model_failed" });
+    expect(s.info).toHaveBeenCalledTimes(1);
+    const fields = s.info.mock.calls[0][1];
+    expect(fields).toMatchObject({ outcome: "model_failed", status: 502, kind: "api", upstreamStatus: 400, errorType: "invalid_request_error" });
+    expect(JSON.stringify(s.info.mock.calls)).not.toContain("Model call failed");
+  });
+
+  it("logs returned and kept item counts", async () => {
+    const s = spies();
+    const { d } = deps();
+    await handleReadingOrder(post({ books: BOOKS }), d);
+    // The default answer holds one pile id and one id outside the pile.
+    expect(s.info.mock.calls[0][1]).toMatchObject({ outcome: "ok", returned: 2, next: 1 });
+  });
+
+  it("logs 0 returned items when the answer has no next list", async () => {
+    const s = spies();
+    const { d } = deps({ callModel: vi.fn(async () => ({ raw: {}, usage: { input: 1, output: 1 }, model: "m", fallback: false })) });
+    await handleReadingOrder(post({ books: BOOKS }), d);
+    expect(s.info.mock.calls[0][1]).toMatchObject({ returned: 0, next: 0 });
+  });
+
+  it("logs the model that answered and whether a fallback ran", async () => {
+    const s = spies();
+    const { d } = deps({
+      callModel: vi.fn(async () => ({
+        raw: { next: [], threads: [], unknown: [] },
+        usage: { input: 300, output: 50 },
+        model: "claude-fallback-test",
+        fallback: true,
+      })),
+    });
+    await handleReadingOrder(post({ books: BOOKS }), d);
+    expect(s.info.mock.calls[0][1]).toMatchObject({ model: "claude-fallback-test", fallback: true, inputTokens: 300, outputTokens: 50 });
+  });
+
+  it("a non-ModelError throw is logged as unexpected, with its class name only", async () => {
+    const s = spies();
+    const { d } = deps({ callModel: vi.fn(async () => { throw new RangeError("Le Titre Secret Un"); }) });
+    const res = await handleReadingOrder(post({ books: BOOKS }), d);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "model_failed" });
+    expect(s.info.mock.calls[0][1]).toMatchObject({ kind: "unexpected", errorClass: "RangeError" });
+    expect(JSON.stringify(s.info.mock.calls)).not.toContain("Secret");
+  });
+
+  it("reads the clock once for the text: the model gets the text parseRequest bounded", async () => {
+    let tick = NOW;
+    const { d, callModel } = deps({ now: () => { const reading = tick; tick += 86_400_000; return reading; } });
+    await handleReadingOrder(post({ books: BOOKS }), d);
+    const { d: fixed, callModel: fixedCall } = deps();
+    await handleReadingOrder(post({ books: BOOKS }), fixed);
+    // The text depends on `now` only through day counts, and a later reading would add days.
+    const sent = (callModel.mock.calls[0] as unknown as [{ user: string }])[0].user;
+    const reference = (fixedCall.mock.calls[0] as unknown as [{ user: string }])[0].user;
+    expect(sent).toBe(reference);
+  });
+
   it("answers 405 to any other method", async () => {
     const { d } = deps();
     const res = await handleReadingOrder(new Request("https://x.test/api/reading-order", { method: "PUT" }), d);
@@ -189,6 +255,7 @@ describe("handleReadingOrder", () => {
     expect(s.info).toHaveBeenCalledTimes(2);
     expect(logged).toContain("[reading-order]");
     expect(logged).toContain("refusal");
+    expect(logged).not.toContain("Le Titre Secret");
     for (const b of BOOKS) {
       expect(logged).not.toContain(b.title);
       expect(logged).not.toContain(b.author);

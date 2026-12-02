@@ -64,6 +64,7 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   cleanup();
   vi.unstubAllGlobals();
   document.body.style.overflow = "";
@@ -146,6 +147,25 @@ describe("ReadingOrderDialog", () => {
     expect(screen.queryByText("A thread")).not.toBeInTheDocument();
   });
 
+  it("shows one line and the retry button, not an empty list, when no stored book is still in the pile", async () => {
+    await setLast({ at: 1, result: RESULT, truncated: false });
+    open(BOOKS.map((b) => ({ ...b, stage: "bibliotheque" as const })));
+    expect(await screen.findByText(/Aucun des livres proposés n'est encore dans votre pile/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Demander à nouveau" })).toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  });
+
+  it("does the same for a fresh answer whose books all left the pile", async () => {
+    fetchMock.mockResolvedValueOnce(
+      answer({ next: [{ bookId: "gone", reason: "x", basis: "cycle" }], threads: [], unknown: [] }),
+    );
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole("button", { name: "Demander" }));
+    expect(await screen.findByText(/Aucun des livres proposés n'est encore dans votre pile/)).toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  });
+
   it("shows the current title, not the stored one", async () => {
     await setLast({ at: 1, result: RESULT, truncated: false });
     open(BOOKS.map((b) => (b.id === "a" ? { ...b, title: "Alpha renamed" } : b)));
@@ -186,11 +206,23 @@ describe("ReadingOrderDialog", () => {
     expect(screen.queryByRole("button", { name: "Demander à nouveau" })).not.toBeInTheDocument();
   });
 
-  it("says there is no connection on a network error", async () => {
+  // The intent changed with the client: a bare TypeError no longer means offline (a phone that
+  // slept mid-call is still online); the browser's own offline flag does.
+  it("says there is no connection when the browser is offline", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     open();
     await userEvent.click(await screen.findByRole("button", { name: "Demander" }));
     expect(await screen.findByText(/Pas de connexion/)).toBeInTheDocument();
+  });
+
+  it("does not say there is no connection when a request dies while online", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Demander" }));
+    expect(await screen.findByText(/La demande n'a pas abouti/)).toBeInTheDocument();
+    expect(screen.queryByText(/Pas de connexion/)).not.toBeInTheDocument();
   });
 
   it("closes on Escape and on the close button", async () => {

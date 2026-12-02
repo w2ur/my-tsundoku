@@ -17,6 +17,15 @@
  * Storage is deliberately excluded — cover images are static, and caching them
  * is what makes the library usable offline.
  */
+/**
+ * True for the reading-order route. Its GET answers per account (`{ enabled }`), and
+ * defaultCache's NetworkFirst rule for same-origin `/api/*` ignores `Cache-Control: no-store`,
+ * so one account's answer could be replayed to another on the same device, or shown offline.
+ */
+export function isReadingOrderRequest(url: URL): boolean {
+  return url.pathname === "/api/reading-order";
+}
+
 export function isSupabaseApiRequest(url: URL): boolean {
   if (url.hostname !== "supabase.co" && !url.hostname.endsWith(".supabase.co")) {
     return false;

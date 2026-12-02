@@ -1,4 +1,4 @@
-/** The route has 60 s in total and the model call alone may take 50: the session check gets 3. */
+/** The route's `maxDuration` also has to hold the model call's timeout: the session check gets only this much. */
 export const SESSION_CHECK_TIMEOUT_MS = 3_000;
 
 const BEARER = /^bearer ([^\s]+)$/i;

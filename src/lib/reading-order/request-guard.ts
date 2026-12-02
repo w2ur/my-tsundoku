@@ -1,14 +1,12 @@
 import { BOOK_LIMITS } from "../book-validation";
 import { buildModelInput } from "./prompt";
-import type { ShelfBook } from "./types";
+import { SENDABLE_STAGES, type ShelfBook } from "./types";
 
 /** Ceiling of one model call: per-field cuts and the size of the user text (UTF-16 units). */
 export const PROMPT_LIMITS = { title: 150, author: 80, userChars: 60_000 } as const;
 
 /** More books than this is refused without being looked at. */
 const MAX_BOOKS = 5_000;
-
-const STAGES = ["tsundoku", "bibliotheque", "revendre"] as const;
 
 export type ParseResult =
   | { ok: true; books: ShelfBook[]; truncated: boolean }
@@ -22,7 +20,7 @@ function cut(value: string, max: number): string {
 }
 
 function isStage(v: unknown): v is ShelfBook["stage"] {
-  return typeof v === "string" && (STAGES as readonly string[]).includes(v);
+  return typeof v === "string" && (SENDABLE_STAGES as readonly string[]).includes(v);
 }
 
 function readBook(raw: unknown): ShelfBook | null {

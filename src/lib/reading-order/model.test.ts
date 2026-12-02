@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@anthropic-ai/sdk", () => {
   class APIError extends Error {
     status?: number;
+    type?: string | null;
   }
   class APIConnectionTimeoutError extends APIError {}
   class Anthropic {
@@ -29,7 +30,7 @@ import { callModel, ModelError } from "./model";
 const ctorCallsAtImport = h.ctorOpts.length;
 
 type MockErrors = {
-  APIError: new (m: string) => Error & { status?: number };
+  APIError: new (m: string) => Error & { status?: number; type?: string | null };
   APIConnectionTimeoutError: new (m: string) => Error;
 };
 const Errs = Anthropic as unknown as MockErrors;
@@ -39,7 +40,8 @@ const cfg = { apiKey: "sk-test" };
 const reply = (over: Record<string, unknown> = {}) => ({
   stop_reason: "end_turn",
   content: [{ type: "text", text: '{"next":[],"threads":[],"unknown":[]}' }],
-  usage: { input_tokens: 120, output_tokens: 45 },
+  model: "claude-sonnet-5-5",
+  usage: { input_tokens: 120, output_tokens: 45, iterations: null },
   ...over,
 });
 
@@ -87,7 +89,53 @@ describe("callModel", () => {
     expect(await callModel(input, cfg)).toEqual({
       raw: { next: [], threads: [], unknown: [] },
       usage: { input: 120, output: 45 },
+      model: "claude-sonnet-5-5",
+      fallback: false,
     });
+  });
+
+  it("sums every attempt of a call that fell back, and says which model answered", async () => {
+    h.create.mockResolvedValue(
+      reply({
+        model: "claude-fallback-test",
+        usage: {
+          input_tokens: 80,
+          output_tokens: 30,
+          iterations: [
+            { type: "message", model: "claude-sonnet-5-5", input_tokens: 120, output_tokens: 10 },
+            { type: "fallback_message", model: "claude-fallback-test", input_tokens: 80, output_tokens: 30 },
+          ],
+        },
+      }),
+    );
+    expect(await callModel(input, cfg)).toMatchObject({
+      usage: { input: 200, output: 40 },
+      model: "claude-fallback-test",
+      fallback: true,
+    });
+  });
+
+  it("reports no fallback when the iterations hold message entries only", async () => {
+    h.create.mockResolvedValue(
+      reply({
+        usage: {
+          input_tokens: 120,
+          output_tokens: 45,
+          iterations: [{ type: "message", model: "claude-sonnet-5-5", input_tokens: 120, output_tokens: 45 }],
+        },
+      }),
+    );
+    expect(await callModel(input, cfg)).toMatchObject({ usage: { input: 120, output: 45 }, fallback: false });
+  });
+
+  it("carries the status and error type of an API error, never its message", async () => {
+    const e = new Errs.APIError("400 echo SECRET-BOOK-TITLE");
+    e.status = 400;
+    e.type = "invalid_request_error";
+    h.create.mockRejectedValue(e);
+    const err = await callModel(input, cfg).catch((x) => x);
+    expect(err).toMatchObject({ kind: "api", status: 400, errorType: "invalid_request_error" });
+    expect(err.message).not.toContain("SECRET-BOOK-TITLE");
   });
 
   it("ignores non-text blocks and joins text blocks", async () => {

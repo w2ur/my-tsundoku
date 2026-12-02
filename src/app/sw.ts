@@ -4,7 +4,7 @@
 import { defaultCache } from "@serwist/next/worker";
 import type { PrecacheEntry, SerwistGlobalConfig } from "serwist";
 import { NetworkOnly, Serwist } from "serwist";
-import { isSupabaseApiRequest } from "../lib/sw-routes";
+import { isReadingOrderRequest, isSupabaseApiRequest } from "../lib/sw-routes";
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -20,10 +20,15 @@ const serwist = new Serwist({
   clientsClaim: true,
   navigationPreload: true,
   // Must precede defaultCache: its final cross-origin rule would otherwise
-  // serve Supabase reads from a 1-hour cache. First match wins.
+  // serve Supabase reads from a 1-hour cache, and its same-origin /api/* rule would
+  // cache the per-account reading-order answer. First match wins.
   runtimeCaching: [
     {
       matcher: ({ url }) => isSupabaseApiRequest(url),
+      handler: new NetworkOnly(),
+    },
+    {
+      matcher: ({ url }) => isReadingOrderRequest(url),
       handler: new NetworkOnly(),
     },
     ...defaultCache,

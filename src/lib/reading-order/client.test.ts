@@ -74,11 +74,31 @@ describe("requestReadingOrder", () => {
     });
   });
 
-  it("maps a network TypeError to offline", async () => {
-    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
-    await expect(requestReadingOrder([book({})], new AbortController().signal)).rejects.toMatchObject({
-      kind: "offline",
-    });
+  // Regression: e7ec402 — any TypeError was called "offline", so a phone that slept mid-call
+  // (fetch killed with a TypeError while still online) told the reader "no connection".
+  // The intent changed: only navigator.onLine === false means offline.
+  it("maps a network failure to offline only when the browser says it is offline", async () => {
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    try {
+      fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+      await expect(requestReadingOrder([book({})], new AbortController().signal)).rejects.toMatchObject({
+        kind: "offline",
+      });
+    } finally {
+      online.mockRestore();
+    }
+  });
+
+  it("a TypeError while online is \"failed\"", async () => {
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    try {
+      fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+      await expect(requestReadingOrder([book({})], new AbortController().signal)).rejects.toMatchObject({
+        kind: "failed",
+      });
+    } finally {
+      online.mockRestore();
+    }
   });
 
   it("maps a caller abort to failed, not offline", async () => {

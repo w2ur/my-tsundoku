@@ -1,14 +1,12 @@
 import { db } from "../db";
 import { supabase } from "../supabase";
 import type { Book, Stage } from "../types";
-import type { ReadingOrderResult, ShelfBook } from "./types";
+import { SENDABLE_STAGES, type ReadingOrderResult, type ShelfBook } from "./types";
 
 const ENDPOINT = "/api/reading-order";
 const LAST_KEY = "readingOrder:last";
 /** Past this, the browser gives up: the server's own model call ends well before. */
 const CLIENT_TIMEOUT_MS = 70_000;
-/** The only piles the route accepts; the wish list never leaves the device. */
-const SENDABLE_STAGES: ReadonlySet<Stage> = new Set<Stage>(["tsundoku", "bibliotheque", "revendre"]);
 
 export type ReadingOrderErrorKind = "pile_too_small" | "offline" | "failed";
 
@@ -57,7 +55,8 @@ async function fetchEnabled(token: string): Promise<boolean> {
 
 /**
  * One GET per page load for a signed-in user (the promise is kept per user id).
- * False on any error, and a failed check is not remembered, so a later mount retries.
+ * False on any error. A rejected request is forgotten, so a later mount retries; a non-ok
+ * response is remembered as false until the page is reloaded.
  */
 export async function isReadingOrderEnabled(): Promise<boolean> {
   try {
@@ -117,7 +116,7 @@ export async function requestReadingOrder(books: Book[], signal: AbortSignal): P
     const response = await fetch(ENDPOINT, {
       method: "POST",
       headers: { Authorization: `Bearer ${session.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ books: books.filter((b) => SENDABLE_STAGES.has(b.stage)).map(toShelfBook) }),
+      body: JSON.stringify({ books: books.filter((b) => (SENDABLE_STAGES as readonly Stage[]).includes(b.stage)).map(toShelfBook) }),
       cache: "no-store",
       signal: controller.signal,
     });
@@ -133,7 +132,9 @@ export async function requestReadingOrder(books: Book[], signal: AbortSignal): P
   } catch (error) {
     if (error instanceof ReadingOrderError) throw error;
     const aborted = controller.signal.aborted || (error instanceof Error && error.name === "AbortError");
-    if (!aborted && (navigator.onLine === false || error instanceof TypeError)) throw new ReadingOrderError("offline");
+    // Only the browser's own word makes it offline: a fetch killed while online (a phone that slept
+    // mid-call) also throws a TypeError, and "no connection" would be false.
+    if (!aborted && navigator.onLine === false) throw new ReadingOrderError("offline");
     throw new ReadingOrderError("failed");
   } finally {
     clearTimeout(timer);

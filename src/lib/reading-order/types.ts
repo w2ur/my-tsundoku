@@ -8,6 +8,9 @@ export type Basis =
   | "suite_lecture_en_cours"
   | "autre";
 
+/** The only piles the route accepts; the wish list never leaves the device. */
+export const SENDABLE_STAGES = ["tsundoku", "bibliotheque", "revendre"] as const;
+
 /** The only fields of a book that ever leave the device for this feature. */
 export interface ShelfBook {
   id: string;

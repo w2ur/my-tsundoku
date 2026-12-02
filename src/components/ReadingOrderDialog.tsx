@@ -240,6 +240,9 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
                 <>
                   {last.truncated && <p className="text-sm text-muted">{t("readingOrder_truncated")}</p>}
 
+                  {next.length === 0 ? (
+                    <p className="text-sm text-muted">{t("readingOrder_emptyResult")}</p>
+                  ) : (
                   <ol role="list" className="space-y-2 list-none p-0">
                     {next.map(({ book, item }, index) => (
                       <li
@@ -261,14 +264,15 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
                       </li>
                     ))}
                   </ol>
+                  )}
 
                   {threads.length > 0 && (
                     <section aria-labelledby={`${titleId}-threads`} className="space-y-2">
                       <h3 id={`${titleId}-threads`} className="text-xs font-semibold tracking-widest uppercase text-muted">
                         {t("readingOrder_threads")}
                       </h3>
-                      {threads.map(({ thread, members }) => (
-                        <div key={thread.title} className="text-sm text-muted">
+                      {threads.map(({ thread, members }, index) => (
+                        <div key={`${index}-${thread.title}`} className="text-sm text-muted">
                           <p className="font-medium text-ink">{thread.title}</p>
                           <p className="text-xs text-subtle">{members.map((b) => b.title).join(" → ")}</p>
                           <p>{thread.why}</p>

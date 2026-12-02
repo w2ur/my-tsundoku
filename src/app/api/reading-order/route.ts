@@ -3,7 +3,7 @@ import { handleReadingOrder } from "@/lib/reading-order/handler";
 import { callModel } from "@/lib/reading-order/model";
 
 export const dynamic = "force-dynamic";
-// One model call may take 50 s, the session check 3: Vercel Hobby allows 60.
+// The model call's timeout plus SESSION_CHECK_TIMEOUT_MS must fit in the 60 s Vercel Hobby allows.
 export const maxDuration = 60;
 
 const handle = (req: Request) =>
