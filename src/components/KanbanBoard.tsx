@@ -33,6 +33,7 @@ import AddButton from "./AddButton";
 import BookCard from "./BookCard";
 import SortableBookCard from "./SortableBookCard";
 import EmptyState from "./EmptyState";
+import ReadingOrderButton from "./ReadingOrderButton";
 
 interface KanbanBoardProps {
   searchQuery?: string;
@@ -408,6 +409,15 @@ export default function KanbanBoard({
     return () => clearTimeout(timer);
   }, [scrollToBookId, onScrollToBook]);
 
+  // What the reading-order request may carry: unfiltered by the search box, wish list excluded.
+  const readingOrderBooks = useMemo(
+    () =>
+      booksByStage
+        ? [...booksByStage.tsundoku, ...booksByStage.bibliotheque, ...booksByStage.revendre]
+        : [],
+    [booksByStage]
+  );
+
   if (!filteredByStage) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -438,6 +448,9 @@ export default function KanbanBoard({
           <StageTabs active={activeTab} counts={counts} onChange={handleTabChange} searchActive={isSearching} />
 
           <div className="flex-1 overflow-y-auto p-3 space-y-2">
+            {activeTab === "tsundoku" && !isSearching && (
+              <ReadingOrderButton books={readingOrderBooks} className="w-full" />
+            )}
             <SortableContext
               items={books.map((b) => b.id)}
               strategy={verticalListSortingStrategy}
@@ -496,16 +509,19 @@ export default function KanbanBoard({
                 <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-forest/10 text-muted text-xs font-medium">
                   {counts[stage]}
                 </span>
-                <Link
-                  href={`/add?stage=${stage}`}
-                  className="ml-auto -m-2 p-2 rounded-md text-subtle hover:text-muted hover:bg-forest/5 transition-colors"
-                  aria-label={t("kanban_addBookToStage").replace("{stage}", t(STAGE_CONFIG[stage].labelKey))}
-                >
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M5 12h14" />
-                    <path d="M12 5v14" />
-                  </svg>
-                </Link>
+                <div className="ml-auto flex items-center gap-3 min-w-0">
+                  {stage === "tsundoku" && <ReadingOrderButton books={readingOrderBooks} />}
+                  <Link
+                    href={`/add?stage=${stage}`}
+                    className="-m-2 p-2 rounded-md text-subtle hover:text-muted hover:bg-forest/5 transition-colors"
+                    aria-label={t("kanban_addBookToStage").replace("{stage}", t(STAGE_CONFIG[stage].labelKey))}
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M5 12h14" />
+                      <path d="M12 5v14" />
+                    </svg>
+                  </Link>
+                </div>
               </div>
               <DroppableColumn id={stage}>
                 <SortableContext
