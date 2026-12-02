@@ -43,7 +43,7 @@ export default function ReadingOrderButton({ books, className = "" }: ReadingOrd
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className={`px-3 py-1.5 rounded-lg border border-border-strong text-xs font-medium text-ink hover:bg-cream transition-colors ${className}`}
+        className={`min-h-11 sm:min-h-0 px-3 py-1.5 rounded-lg border border-border-strong text-xs font-medium text-ink whitespace-nowrap truncate hover:bg-cream transition-colors ${className}`}
       >
         {t("readingOrder_title")}
       </button>

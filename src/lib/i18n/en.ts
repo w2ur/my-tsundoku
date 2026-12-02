@@ -196,7 +196,6 @@ const en: Record<TranslationKeys, string> = {
   readingOrder_basis_dialogue: "In dialogue",
   readingOrder_basis_respiration: "A breather",
   readingOrder_basis_suite_lecture_en_cours: "Follows your current read",
-  readingOrder_basis_autre: "Other",
 };
 
 export default en;

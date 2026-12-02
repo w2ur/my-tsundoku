@@ -124,6 +124,19 @@ describe("ReadingOrderDialog", () => {
     });
   });
 
+  it("an item whose basis is \"autre\" shows no basis label", async () => {
+    await setLast({
+      at: 1,
+      result: { next: [{ bookId: "a", reason: "Reason for alpha.", basis: "autre" }], threads: [], unknown: [] },
+      truncated: false,
+    });
+    open();
+    const item = await screen.findByRole("listitem");
+    expect(item).toHaveTextContent("Reason for alpha.");
+    expect(item.querySelectorAll("p")).toHaveLength(3); // title, author, reason: no basis line
+    expect(item).not.toHaveTextContent(/Autre|Other/);
+  });
+
   it("skips a book of the stored answer that is no longer in the pile", async () => {
     await setLast({ at: 1, result: RESULT, truncated: false });
     open(BOOKS.map((b) => (b.id === "a" ? { ...b, stage: "bibliotheque" as const } : b)));

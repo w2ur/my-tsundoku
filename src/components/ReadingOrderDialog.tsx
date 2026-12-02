@@ -24,13 +24,13 @@ interface ReadingOrderDialogProps {
   onClose: () => void;
 }
 
-const BASIS_KEY: Record<Basis, TranslationKeys> = {
+// `autre` has no label on purpose: it would tell the reader nothing.
+const BASIS_KEY: Record<Exclude<Basis, "autre">, TranslationKeys> = {
   cycle: "readingOrder_basis_cycle",
   prerequis: "readingOrder_basis_prerequis",
   dialogue: "readingOrder_basis_dialogue",
   respiration: "readingOrder_basis_respiration",
   suite_lecture_en_cours: "readingOrder_basis_suite_lecture_en_cours",
-  autre: "readingOrder_basis_autre",
 };
 
 const ERROR_KEY: Record<ReadingOrderErrorKind, TranslationKeys> = {
@@ -197,7 +197,7 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
             type="button"
             onClick={onClose}
             aria-label={t("readingOrder_close")}
-            className="-m-2 p-2 rounded-lg text-muted hover:text-ink hover:bg-cream transition-colors"
+            className="-m-2 p-2 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded-lg text-muted hover:text-ink hover:bg-cream transition-colors"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M18 6 6 18" />
@@ -230,7 +230,7 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
                   onClick={() => {
                     if (!loading) void ask();
                   }}
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors aria-disabled:opacity-60 aria-disabled:cursor-default ${askStyle}`}
+                  className={`min-h-11 sm:min-h-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors aria-disabled:opacity-60 aria-disabled:cursor-default ${askStyle}`}
                 >
                   {askLabel}
                 </button>
@@ -254,7 +254,9 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
                           <p className="font-serif text-sm font-semibold text-ink leading-tight">{book.title}</p>
                           <p className="text-xs text-subtle mt-0.5">{book.author}</p>
                           <p className="text-sm text-muted mt-1">{item.reason}</p>
-                          <p className="text-xs text-subtle mt-1">{t(BASIS_KEY[item.basis])}</p>
+                          {item.basis !== "autre" && (
+                            <p className="text-xs text-subtle mt-1">{t(BASIS_KEY[item.basis])}</p>
+                          )}
                         </div>
                       </li>
                     ))}

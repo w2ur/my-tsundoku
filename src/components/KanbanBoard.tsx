@@ -509,21 +509,21 @@ export default function KanbanBoard({
                 <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-forest/10 text-muted text-xs font-medium">
                   {counts[stage]}
                 </span>
-                <div className="ml-auto flex items-center gap-3 min-w-0">
-                  {stage === "tsundoku" && <ReadingOrderButton books={readingOrderBooks} />}
-                  <Link
-                    href={`/add?stage=${stage}`}
-                    className="-m-2 p-2 rounded-md text-subtle hover:text-muted hover:bg-forest/5 transition-colors"
-                    aria-label={t("kanban_addBookToStage").replace("{stage}", t(STAGE_CONFIG[stage].labelKey))}
-                  >
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M5 12h14" />
-                      <path d="M12 5v14" />
-                    </svg>
-                  </Link>
-                </div>
+                <Link
+                  href={`/add?stage=${stage}`}
+                  className="ml-auto -m-2 p-2 rounded-md text-subtle hover:text-muted hover:bg-forest/5 transition-colors"
+                  aria-label={t("kanban_addBookToStage").replace("{stage}", t(STAGE_CONFIG[stage].labelKey))}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M5 12h14" />
+                    <path d="M12 5v14" />
+                  </svg>
+                </Link>
               </div>
               <DroppableColumn id={stage}>
+                {stage === "tsundoku" && !isSearching && (
+                  <ReadingOrderButton books={readingOrderBooks} className="w-full" />
+                )}
                 <SortableContext
                   items={itemIds}
                   strategy={verticalListSortingStrategy}
