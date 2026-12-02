@@ -14,6 +14,7 @@ Tsundoku is a PWA for organizing personal book collections using a Kanban-style 
 - **Drag & Drop**: @dnd-kit (core + sortable) — versions live in `package.json`
 - **Animations**: motion
 - **Barcode Scanning**: @zxing/browser
+- **AI**: @anthropic-ai/sdk — server-side only, reading-order route
 - **Image Cropping**: react-image-crop
 - **Testing**: Vitest + @testing-library/react
 
@@ -34,6 +35,8 @@ npm run test:watch # Run tests in watch mode
 Environment variables (see `.env.example`):
 - `NEXT_PUBLIC_SUPABASE_URL` — Supabase project URL
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase publishable (anon) key
+- `ANTHROPIC_API_KEY` — server-only; must come from an Anthropic workspace (an organisation-level key answers 400); the build needs no key
+- `READING_ORDER_USER_IDS` — server-only, comma-separated Supabase user ids; empty means the reading-order feature is closed to everyone
 
 ## Project Structure
 
