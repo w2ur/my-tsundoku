@@ -385,6 +385,51 @@ describe("ReadingOrderDialog", () => {
       expect(screen.queryByRole("button", { name: "Accepter et demander" })).not.toBeInTheDocument();
     });
 
+    it("sends nothing when Cancel is pressed while the consent is being stored", async () => {
+      await noConsent();
+      fetchMock.mockResolvedValue(answer());
+      const realPut = db.settings.put.bind(db.settings);
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const put = vi.spyOn(db.settings, "put").mockImplementation(((...args: Parameters<typeof realPut>) =>
+        String(args[0].key).startsWith("readingOrder:consent:") ? gate.then(() => realPut(...args)) : realPut(...args)) as typeof realPut);
+      open();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Demander" }, { timeout: 5000 }));
+      await user.click(await screen.findByRole("button", { name: "Accepter et demander" }));
+      await waitFor(() => expect(put).toHaveBeenCalled());
+      await user.click(screen.getByRole("button", { name: "Annuler" }));
+      release();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(screen.queryByText(/La demande n'a pas abouti/)).not.toBeInTheDocument();
+    });
+
+    it("shows the failed message when the session cannot be read while accepting", async () => {
+      await noConsent();
+      open();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Demander" }, { timeout: 5000 }));
+      await screen.findByRole("button", { name: "Accepter et demander" });
+      getSession.mockRejectedValue(new Error("storage unavailable"));
+      await user.click(await screen.findByRole("button", { name: "Accepter et demander" }));
+      expect(await screen.findByText(/La demande n'a pas abouti/)).toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps the remaining count across an error that carries none", async () => {
+      fetchMock.mockResolvedValueOnce(answer(RESULT, false, 1));
+      open();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Demander" }, { timeout: 5000 }));
+      await screen.findByText("Encore une demande possible aujourd'hui.");
+      vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+      fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      await user.click(screen.getByRole("button", { name: "Demander à nouveau" }));
+      await screen.findByText(/Pas de connexion/);
+      expect(screen.getByText("Encore une demande possible aujourd'hui.")).toBeInTheDocument();
+    });
+
     it("sends the request after accepting, and does not ask again", async () => {
       await noConsent();
       fetchMock.mockResolvedValue(answer());
