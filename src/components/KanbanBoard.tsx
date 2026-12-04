@@ -33,6 +33,7 @@ import AddButton from "./AddButton";
 import BookCard from "./BookCard";
 import SortableBookCard from "./SortableBookCard";
 import EmptyState from "./EmptyState";
+import ReadingOrderButton from "./ReadingOrderButton";
 
 interface KanbanBoardProps {
   searchQuery?: string;
@@ -408,6 +409,15 @@ export default function KanbanBoard({
     return () => clearTimeout(timer);
   }, [scrollToBookId, onScrollToBook]);
 
+  // What the reading-order request may carry: unfiltered by the search box, wish list excluded.
+  const readingOrderBooks = useMemo(
+    () =>
+      booksByStage
+        ? [...booksByStage.tsundoku, ...booksByStage.bibliotheque, ...booksByStage.revendre]
+        : [],
+    [booksByStage]
+  );
+
   if (!filteredByStage) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -438,6 +448,9 @@ export default function KanbanBoard({
           <StageTabs active={activeTab} counts={counts} onChange={handleTabChange} searchActive={isSearching} />
 
           <div className="flex-1 overflow-y-auto p-3 space-y-2">
+            {activeTab === "tsundoku" && !isSearching && (
+              <ReadingOrderButton books={readingOrderBooks} className="w-full" />
+            )}
             <SortableContext
               items={books.map((b) => b.id)}
               strategy={verticalListSortingStrategy}
@@ -508,6 +521,9 @@ export default function KanbanBoard({
                 </Link>
               </div>
               <DroppableColumn id={stage}>
+                {stage === "tsundoku" && !isSearching && (
+                  <ReadingOrderButton books={readingOrderBooks} className="w-full" />
+                )}
                 <SortableContext
                   items={itemIds}
                   strategy={verticalListSortingStrategy}

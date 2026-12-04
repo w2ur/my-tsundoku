@@ -1,0 +1,4 @@
+{"type":"object","additionalProperties":false,"required":["next","threads","unknown"],"properties":{
+"next":{"type":"array","description":"Les dix prochains livres à lire, dans l'ordre","items":{"type":"object","additionalProperties":false,"required":["id","reason","basis"],"properties":{"id":{"type":"string"},"reason":{"type":"string"},"basis":{"type":"string","enum":["cycle","prerequis","dialogue","respiration","suite_lecture_en_cours","autre"]}}}},
+"threads":{"type":"array","description":"Jusqu'à trois fils de lecture : des suites de 2 à 4 livres de la pile à lire dans cet ordre","items":{"type":"object","additionalProperties":false,"required":["title","ids","why"],"properties":{"title":{"type":"string"},"ids":{"type":"array","items":{"type":"string"}},"why":{"type":"string"}}}},
+"unknown":{"type":"array","items":{"type":"string"}}}}

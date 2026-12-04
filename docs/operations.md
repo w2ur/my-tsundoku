@@ -10,6 +10,8 @@ Copy `.env.example` to `.env.local` and fill it in.
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase publishable (anon) key |
 | `CRON_SECRET` | Bearer secret Vercel Cron sends to `/api/keepalive` and `/api/purge-covers`. Without it keepalive still pings (flagged unauthenticated) and purge-covers refuses to run |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only, Vercel Production only: `/api/purge-covers` deletes queued cover files through the Storage API |
+| `ANTHROPIC_API_KEY` | Server-only: the reading-order route calls Claude Sonnet 5.5 with it. Create the key inside an Anthropic workspace: an organisation-level key answers 400. Not needed to build |
+| `READING_ORDER_USER_IDS` | Server-only: comma-separated Supabase user ids allowed to use the reading-order route; unset or empty closes it to everyone |
 
 ## Database migrations
 
