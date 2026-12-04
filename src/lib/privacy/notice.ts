@@ -65,8 +65,8 @@ export const PRIVACY_SOURCES: PrivacySources = {
 export const PRIVACY_ROUTES: Record<PrivacyLocale, string> = PRIVACY_SOURCES.site.routes;
 
 export const PRIVACY_COPY: Record<PrivacyLocale, { heading: string; updated: string }> = {
-  fr: { heading: "Confidentialité", updated: "Mis à jour le 21 octobre 2026" },
-  en: { heading: "Privacy", updated: "Last updated 21 October 2026" },
+  fr: { heading: "Confidentialité", updated: "Mis à jour le 4 décembre 2026" },
+  en: { heading: "Privacy", updated: "Last updated 4 December 2026" },
 };
 
 const LINK_PATTERN = /\[([^\]]+)\]\(([^)\s]+)\)/g;
