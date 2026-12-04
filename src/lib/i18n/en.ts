@@ -186,7 +186,7 @@ const en: Record<TranslationKeys, string> = {
   readingOrder_threads: "Reading threads",
   readingOrder_unknown: "Books not recognised",
   readingOrder_unknownNote: "They stay where they are.",
-  readingOrder_aiNotice: "Suggested by an AI from the titles, authors, piles and dates added of your books; your notes are not sent. It can be wrong about a book.",
+  readingOrder_aiNotice: "Suggested by an AI from the titles, authors and piles of your books, and the dates you added them; your notes are not sent. It can be wrong about a book.",
   readingOrder_emptyResult: "None of the suggested books is still in your pile. You can ask again.",
   readingOrder_truncated: "Your collection is too large to send in full: part of it was left out.",
   readingOrder_error_pile_too_small: "You need at least two books to read that are not already in progress.",

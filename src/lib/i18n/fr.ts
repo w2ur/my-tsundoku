@@ -195,7 +195,7 @@ const fr = {
   readingOrder_basis_cycle: "Dans l'ordre du cycle",
   readingOrder_basis_prerequis: "À lire avant un autre",
   readingOrder_basis_dialogue: "Fait écho à un autre livre",
-  readingOrder_basis_respiration: "Lecture courte",
+  readingOrder_basis_respiration: "Une respiration",
   readingOrder_basis_suite_lecture_en_cours: "Dans le prolongement de votre lecture en cours",
 } as const;
 

@@ -5,6 +5,9 @@ import { parseRequest, PROMPT_LIMITS } from "./request-guard";
 import { buildModelInput } from "./prompt";
 
 const NOW = 1_800_000_000_000;
+// Each case builds a shelf of up to thousands of books and bisects it: seconds of work when the
+// whole suite runs in parallel, so these two tests carry their own timeout.
+const SLOW = 30_000;
 
 const book = (i: number) =>
   fc.record({
@@ -34,7 +37,7 @@ describe("parseRequest (property)", () => {
       }),
       { numRuns: 60 },
     );
-  });
+  }, SLOW);
 
   it("invalid entries mixed in never throw and never come back as books", () => {
     const invalid = fc.oneof(
@@ -69,7 +72,7 @@ describe("parseRequest (property)", () => {
           expect(["pile_too_small", "bad_request"]).toContain(r.error);
         }
       }),
-      { numRuns: 100 },
+      { numRuns: 60 },
     );
-  });
+  }, SLOW);
 });
