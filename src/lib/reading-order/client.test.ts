@@ -4,7 +4,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const { getSession } = vi.hoisted(() => ({ getSession: vi.fn() }));
 vi.mock("../supabase", () => ({ supabase: { auth: { getSession } } }));
 
-import { isReadingOrderEnabled, requestReadingOrder, resetReadingOrderEnabled, getLast, setLast } from "./client";
+import {
+  isReadingOrderEnabled,
+  requestReadingOrder,
+  resetReadingOrderEnabled,
+  getLast,
+  setLast,
+  hasConsent,
+  giveConsent,
+} from "./client";
 import { db } from "../db";
 import type { Book } from "../types";
 
@@ -41,7 +49,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("requestReadingOrder", () => {
   it("sends title, author, stage, reading flag and createdAt only", async () => {
-    fetchMock.mockResolvedValue(reply(200, { result: { next: [], threads: [], unknown: [] }, truncated: false }));
+    fetchMock.mockResolvedValue(reply(200, { result: { next: [], threads: [], unknown: [] }, truncated: false, remaining: 1 }));
     const books = [
       book({ id: "b1", isReading: true }),
       book({ id: "b2", stage: "a_acheter" }),
@@ -53,6 +61,7 @@ describe("requestReadingOrder", () => {
     expect(url).toBe("/api/reading-order");
     expect(init.headers.Authorization).toBe("Bearer token-user-1");
     expect(JSON.parse(init.body)).toEqual({
+      consent: true,
       books: [
         { id: "b1", title: "Alpha", author: "Author A", stage: "tsundoku", isReading: true, createdAt: 111 },
         { id: "b3", title: "Alpha", author: "Author A", stage: "revendre", isReading: false, createdAt: 111 },
@@ -64,6 +73,45 @@ describe("requestReadingOrder", () => {
     fetchMock.mockResolvedValue(reply(400, { error: "pile_too_small" }));
     await expect(requestReadingOrder([book({})], new AbortController().signal)).rejects.toMatchObject({
       kind: "pile_too_small",
+    });
+  });
+
+  it("sends consent true", async () => {
+    fetchMock.mockResolvedValue(reply(200, { result: { next: [], threads: [], unknown: [] }, truncated: false, remaining: 0 }));
+    await requestReadingOrder([book({})], new AbortController().signal);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).consent).toBe(true);
+  });
+
+  it("returns the remaining count of the answer", async () => {
+    fetchMock.mockResolvedValue(reply(200, { result: { next: [], threads: [], unknown: [] }, truncated: false, remaining: 1 }));
+    await expect(requestReadingOrder([book({})], new AbortController().signal)).resolves.toMatchObject({ remaining: 1 });
+  });
+
+  it.each([
+    ["quota_user", "quota_user"],
+    ["quota_global", "quota_global"],
+  ])("maps a 429 %s to its kind", async (code, kind) => {
+    fetchMock.mockResolvedValue(reply(429, { error: code }));
+    await expect(requestReadingOrder([book({})], new AbortController().signal)).rejects.toMatchObject({ kind });
+  });
+
+  it("maps a 429 with an unknown code to failed", async () => {
+    fetchMock.mockResolvedValue(reply(429, { error: "other" }));
+    await expect(requestReadingOrder([book({})], new AbortController().signal)).rejects.toMatchObject({ kind: "failed" });
+  });
+
+  it("maps a 503 quota_unavailable and consent_required to failed", async () => {
+    for (const [status, error] of [[503, "quota_unavailable"], [400, "consent_required"]] as const) {
+      fetchMock.mockResolvedValue(reply(status, { error }));
+      await expect(requestReadingOrder([book({})], new AbortController().signal)).rejects.toMatchObject({ kind: "failed" });
+    }
+  });
+
+  it("carries the remaining count of a 502", async () => {
+    fetchMock.mockResolvedValue(reply(502, { error: "model_failed", remaining: 1 }));
+    await expect(requestReadingOrder([book({})], new AbortController().signal)).rejects.toMatchObject({
+      kind: "failed",
+      remaining: 1,
     });
   });
 
@@ -140,7 +188,7 @@ describe("requestReadingOrder", () => {
   });
 
   it("rejects an answer of the wrong shape", async () => {
-    fetchMock.mockResolvedValue(reply(200, { result: { next: "nope" }, truncated: false }));
+    fetchMock.mockResolvedValue(reply(200, { result: { next: "nope" }, truncated: false, remaining: 1 }));
     await expect(requestReadingOrder([book({})], new AbortController().signal)).rejects.toMatchObject({
       kind: "failed",
     });
@@ -216,12 +264,14 @@ describe("isReadingOrderEnabled caching by status", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("a 403 is remembered", async () => {
-    fetchMock.mockResolvedValue(reply(403, { error: "forbidden" }));
+  // The server no longer answers 403 (Stage 2): a stray one is a failed check like any other status.
+  it("a 403 is not remembered", async () => {
+    fetchMock.mockResolvedValueOnce(reply(403, { error: "forbidden" }));
     expect(await isReadingOrderEnabled()).toBe(false);
     await new Promise((r) => setTimeout(r, 0));
-    expect(await isReadingOrderEnabled()).toBe(false);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockResolvedValue(reply(200, { enabled: true }));
+    expect(await isReadingOrderEnabled()).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("a 200 {enabled:false} is remembered", async () => {
@@ -241,5 +291,20 @@ describe("getLast / setLast", () => {
     expect(await getLast()).toEqual(value);
     await db.settings.put({ key: "readingOrder:last", value: { at: "yesterday" } });
     expect(await getLast()).toBeNull();
+  });
+});
+
+describe("hasConsent / giveConsent", () => {
+  it("is false until given, then true for that account only", async () => {
+    expect(await hasConsent("user-1")).toBe(false);
+    await giveConsent("user-1");
+    expect(await hasConsent("user-1")).toBe(true);
+    expect(await hasConsent("user-2")).toBe(false);
+    expect((await db.settings.get("readingOrder:consent:user-1"))?.value).toEqual({ at: expect.any(Number) });
+  });
+
+  it("ignores a malformed row", async () => {
+    await db.settings.put({ key: "readingOrder:consent:user-1", value: true });
+    expect(await hasConsent("user-1")).toBe(false);
   });
 });

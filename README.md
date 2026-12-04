@@ -36,6 +36,7 @@ The whole story, from the Japanese word to a book on night in the Middle Ages: [
 - Add a book by scanning its barcode, searching its title, or typing it in by hand. An ISBN is looked up in Open Library first, then in the BnF catalogue, which covers the French publishing Open Library lacks.
 - Installs as an app and works offline. French and English, light and dark mode.
 - Export your whole library as a JSON file, with or without an account.
+- Signed in, ask for a suggested reading order for your pile (“Where to go next”): ten books, with the reason for each. It runs on request, after you agree, with a small daily limit.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/piles-dark.gif">
@@ -47,6 +48,8 @@ The whole story, from the Japanese word to a book on night in the Middle Ages: [
 Without an account, your books, notes and settings stay in your browser’s own database on your device; nothing from your library leaves it, apart from searches. Scanning an ISBN or searching a title goes straight from your browser to Open Library and, for an ISBN it does not know, to the BnF; a title typed by hand is also looked up in the shared catalogue.
 
 Signing in (a one-time code sent to your e-mail, no password) copies your library to Supabase, in its West EU region, so the same library follows you across devices. When a synced book has no Open Library record, its title, author and ISBN are copied, with no link to your account, into a shared catalogue that helps other readers find it; this is on by default and can be turned off in Settings.
+
+The reading order is the one feature that sends your library elsewhere. Only when you ask, signed in and after you agree, the titles, authors, columns, reading flag and date added of your books go through the app’s server to Anthropic; your notes do not. There is a small daily limit.
 
 The full notice: [Privacy](https://www.my-tsundoku.app/en/privacy).
 

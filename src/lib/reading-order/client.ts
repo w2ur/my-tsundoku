@@ -5,27 +5,57 @@ import { SENDABLE_STAGES, type ReadingOrderResult, type ShelfBook } from "./type
 
 const ENDPOINT = "/api/reading-order";
 const LAST_KEY = "readingOrder:last";
+const CONSENT_PREFIX = "readingOrder:consent:";
 /** Past this, the browser gives up: the server's own model call ends well before. */
 const CLIENT_TIMEOUT_MS = 70_000;
 
-export type ReadingOrderErrorKind = "pile_too_small" | "offline" | "failed";
+export type ReadingOrderErrorKind = "pile_too_small" | "offline" | "failed" | "quota_user" | "quota_global";
 
 export class ReadingOrderError extends Error {
   readonly kind: ReadingOrderErrorKind;
-  constructor(kind: ReadingOrderErrorKind) {
+  /** Requests left today, when the server said so (a 502 carries it). */
+  readonly remaining?: number;
+  constructor(kind: ReadingOrderErrorKind, remaining?: number) {
     super(kind);
     this.name = "ReadingOrderError";
     this.kind = kind;
+    this.remaining = remaining;
   }
 }
 
-export interface ReadingOrderAnswer {
+export interface StoredAnswer {
   result: ReadingOrderResult;
   truncated: boolean;
 }
 
-export interface StoredReadingOrder extends ReadingOrderAnswer {
+/** What the route answers. The count is shown for the answer just received, never stored. */
+export interface ReadingOrderAnswer extends StoredAnswer {
+  remaining: number;
+}
+
+export interface StoredReadingOrder extends StoredAnswer {
   at: number;
+}
+
+/** The signed-in account's id, or null. */
+export async function currentUserId(): Promise<string | null> {
+  return (await accessToken())?.userId ?? null;
+}
+
+export async function hasConsent(userId: string): Promise<boolean> {
+  if (!db) return false;
+  try {
+    const row = await db.settings.get(CONSENT_PREFIX + userId);
+    const value: unknown = row?.value;
+    return typeof value === "object" && value !== null && typeof (value as { at?: unknown }).at === "number";
+  } catch {
+    return false;
+  }
+}
+
+export async function giveConsent(userId: string): Promise<void> {
+  if (!db) return;
+  await db.settings.put({ key: CONSENT_PREFIX + userId, value: { at: Date.now() } });
 }
 
 async function accessToken(): Promise<{ token: string; userId: string } | null> {
@@ -48,9 +78,8 @@ async function fetchEnabled(token: string): Promise<boolean> {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
-  // Only a definite answer is final: a 403 or a 200. Anything else (a 401 from the server's session-check
-  // timeout, a 5xx) is a failed check, so it throws and the entry is forgotten.
-  if (response.status === 403) return false;
+  // Only a 200 is final. Anything else (a 401 from the server's session-check timeout, a 5xx) is a
+  // failed check, so it throws and the entry is forgotten.
   if (!response.ok) throw new Error("check failed");
   const body: unknown = await response.json();
   return typeof body === "object" && body !== null && (body as { enabled?: unknown }).enabled === true;
@@ -58,7 +87,7 @@ async function fetchEnabled(token: string): Promise<boolean> {
 
 /**
  * One GET per page load for a signed-in user (the promise is kept per user id).
- * False on any error. Only a 200 answer and a 403 are remembered until the page is reloaded; a
+ * False on any error. Only a 200 answer is remembered until the page is reloaded; a
  * rejected request, a 401 and any other status are forgotten, so a later mount asks again.
  */
 export async function isReadingOrderEnabled(): Promise<boolean> {
@@ -92,7 +121,7 @@ function toShelfBook(book: Book): ShelfBook {
   };
 }
 
-function isAnswer(value: unknown): value is ReadingOrderAnswer {
+function isAnswer(value: unknown): value is StoredAnswer {
   if (typeof value !== "object" || value === null) return false;
   const { result, truncated } = value as { result?: Partial<ReadingOrderResult>; truncated?: unknown };
   return (
@@ -119,7 +148,10 @@ export async function requestReadingOrder(books: Book[], signal: AbortSignal): P
     const response = await fetch(ENDPOINT, {
       method: "POST",
       headers: { Authorization: `Bearer ${session.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ books: books.filter((b) => (SENDABLE_STAGES as readonly Stage[]).includes(b.stage)).map(toShelfBook) }),
+      body: JSON.stringify({
+        books: books.filter((b) => (SENDABLE_STAGES as readonly Stage[]).includes(b.stage)).map(toShelfBook),
+        consent: true,
+      }),
       cache: "no-store",
       signal: controller.signal,
     });
@@ -127,11 +159,17 @@ export async function requestReadingOrder(books: Book[], signal: AbortSignal): P
     if (!response.ok) {
       const body: unknown = await response.json().catch(() => null);
       const code = typeof body === "object" && body !== null ? (body as { error?: unknown }).error : null;
-      throw new ReadingOrderError(response.status === 400 && code === "pile_too_small" ? "pile_too_small" : "failed");
+      if (response.status === 429 && (code === "quota_user" || code === "quota_global")) {
+        throw new ReadingOrderError(code);
+      }
+      if (response.status === 400 && code === "pile_too_small") throw new ReadingOrderError("pile_too_small");
+      const left = typeof body === "object" && body !== null ? (body as { remaining?: unknown }).remaining : undefined;
+      throw new ReadingOrderError("failed", response.status === 502 && typeof left === "number" ? left : undefined);
     }
     const body: unknown = await response.json();
-    if (!isAnswer(body)) throw new ReadingOrderError("failed");
-    return { result: body.result, truncated: body.truncated };
+    const remaining = typeof body === "object" && body !== null ? (body as { remaining?: unknown }).remaining : undefined;
+    if (!isAnswer(body) || typeof remaining !== "number") throw new ReadingOrderError("failed");
+    return { result: body.result, truncated: body.truncated, remaining };
   } catch (error) {
     if (error instanceof ReadingOrderError) throw error;
     const aborted = controller.signal.aborted || (error instanceof Error && error.name === "AbortError");
