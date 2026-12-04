@@ -24,7 +24,7 @@
     "dexie": "^4.3.0",
     "dexie-react-hooks": "^4.2.0",
     "motion": "^12.34.0",
-    "next": "^16.2.0",
+    "next": "^16.4.6",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-image-crop": "^11.0.10",
