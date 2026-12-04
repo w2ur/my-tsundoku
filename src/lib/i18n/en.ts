@@ -196,7 +196,7 @@ const en: Record<TranslationKeys, string> = {
   readingOrder_truncated: "Your collection is too large to send in full: part of it was left out.",
   readingOrder_error_pile_too_small: "You need at least two books to read that are not already in progress.",
   readingOrder_error_offline: "No connection: this suggestion needs the internet.",
-  readingOrder_error_failed: "The request did not finish. You can ask again.",
+  readingOrder_error_failed: "The request did not go through. You can ask again.",
   readingOrder_error_failed_noneLeft: "The request did not go through, and no requests are left today. Come back tomorrow.",
   readingOrder_error_quota_user: "You have used today's requests. Come back tomorrow.",
   readingOrder_error_quota_global: "Too many requests today for everyone. Come back tomorrow.",

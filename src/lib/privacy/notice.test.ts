@@ -127,15 +127,14 @@ describe("composeNotice", () => {
     expect(composeNotice("en").map((s) => s.id)).toEqual(expected);
   });
 
-  it("composes the reading-order section after the searches, hidden while pending", () => {
+  it("renders the reading-order section right after the searches", () => {
     const compose = PRIVACY_SOURCES.site.compose;
     expect(compose.indexOf("site:reading-order")).toBe(compose.indexOf("site:lookups") + 1);
-    const section = resolveEntry("site:reading-order", PRIVACY_SOURCES);
-    // Lifting the status is the act of publishing it: this flips with the commit that opens Stage 2.
-    expect(isPending(section)).toBe(true);
+    expect(isPending(resolveEntry("site:reading-order", PRIVACY_SOURCES))).toBe(false);
     for (const locale of ["fr", "en"] as const) {
-      expect(composeNotice(locale).map((s) => s.id)).not.toContain("reading-order");
-      expect(textOf(locale)).not.toMatch(/Anthropic/);
+      const ids = composeNotice(locale).map((s) => s.id);
+      expect(ids.indexOf("reading-order")).toBe(ids.indexOf("lookups") + 1);
+      expect(textOf(locale)).toMatch(/Anthropic/);
     }
   });
 

@@ -210,7 +210,7 @@ describe("ReadingOrderDialog", () => {
     expect(screen.queryByText(/une partie n'a pas été prise en compte/)).not.toBeInTheDocument();
   });
 
-  it("says the request did not finish when the fetch is aborted, and offers to ask again", async () => {
+  it("says the request did not go through when the fetch is aborted, and offers to ask again", async () => {
     fetchMock.mockRejectedValueOnce(new DOMException("Aborted", "AbortError"));
     open();
     await userEvent.click(await screen.findByRole("button", { name: "Demander" }));

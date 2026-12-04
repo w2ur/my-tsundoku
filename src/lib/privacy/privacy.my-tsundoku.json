@@ -1,7 +1,7 @@
 {
   "block": "site",
   "site": "www.my-tsundoku.app",
-  "updated": "2026-10-21",
+  "updated": "2026-12-04",
   "status": "draft — owner approval required",
   "routes": {
     "fr": "/confidentialite",
@@ -130,7 +130,6 @@
     },
     {
       "id": "reading-order",
-      "status": "pending — owner approval of the wording; lifted in the commit that opens Stage 2",
       "title": "Reading order",
       "titleFr": "Ordre de lecture",
       "paragraphs": [
