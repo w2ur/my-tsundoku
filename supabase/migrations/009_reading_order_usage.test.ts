@@ -139,6 +139,7 @@ describe("009_reading_order_usage.sql", () => {
       for (const table of ["reading_order_usage", "reading_order_daily"]) {
         await expect(as(role, A, () => db.query(`SELECT * FROM ${table}`))).rejects.toThrow(/permission denied/);
         await expect(as(role, A, () => db.query(`DELETE FROM ${table}`))).rejects.toThrow(/permission denied/);
+        await expect(as(role, A, () => db.query(`UPDATE ${table} SET calls = 0`))).rejects.toThrow(/permission denied/);
       }
       await expect(
         as(role, A, () => db.query("INSERT INTO reading_order_daily (day, calls) VALUES (current_date, 0)")),

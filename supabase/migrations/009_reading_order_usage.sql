@@ -27,9 +27,9 @@
 -- BEFORE APPLYING — read-only checks, in the SQL editor:
 --   -- Migration 008 is in place (expect 1 row: owner_delete_community_book).
 --   SELECT proname FROM pg_proc WHERE proname = 'owner_delete_community_book';
---   -- pg_cron is available (expect 1 row), or enable it under
+--   -- pg_cron is enabled (expect 1 row); if not, enable it under
 --   -- Database > Extensions and re-run this file.
---   SELECT name FROM pg_available_extensions WHERE name = 'pg_cron';
+--   SELECT extname FROM pg_extension WHERE extname = 'pg_cron';
 
 CREATE TABLE IF NOT EXISTS reading_order_usage (
   user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
@@ -130,8 +130,9 @@ SELECT cron.schedule(
 -- Manual verification (dashboard SQL editor):
 --   SELECT jobname, schedule, active FROM cron.job WHERE jobname = 'purge-reading-order-usage';
 --   SELECT status, return_message, start_time FROM cron.job_run_details ORDER BY start_time DESC LIMIT 5;
---   -- Probe (as a signed-in user, from the app's console or a REST call): a call
---   -- to claim_reading_order_slot returns {"allowed": true, "reason": "ok", ...}.
+--   -- Free probe (spends no quota call): expect false, true.
+--   SELECT has_function_privilege('anon','public.claim_reading_order_slot()','EXECUTE'),
+--          has_function_privilege('authenticated','public.claim_reading_order_slot()','EXECUTE');
 --   SELECT * FROM reading_order_daily ORDER BY day DESC LIMIT 5;
 
 NOTIFY pgrst, 'reload schema';
