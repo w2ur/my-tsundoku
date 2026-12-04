@@ -1,7 +1,7 @@
-import { isAllowed } from "./allowlist";
 import type { verifyBearer as VerifyBearer } from "./auth";
 import { ModelError, type ModelErrorKind, type callModel as CallModel } from "./model";
 import { buildModelInput } from "./prompt";
+import type { claimSlot as ClaimSlot } from "./quota";
 import { parseRequest } from "./request-guard";
 import { validateResult } from "./validate";
 
@@ -12,6 +12,7 @@ export interface HandlerDeps {
   env: Record<string, string | undefined>;
   verifyBearer: typeof VerifyBearer;
   callModel: typeof CallModel;
+  claimSlot: typeof ClaimSlot;
   now: () => number;
 }
 
@@ -20,7 +21,10 @@ type ErrorCode =
   | "bad_request"
   | "pile_too_small"
   | "unauthorized"
-  | "forbidden"
+  | "consent_required"
+  | "quota_unavailable"
+  | "quota_user"
+  | "quota_global"
   | "model_failed"
   | "internal";
 
@@ -40,6 +44,8 @@ interface LogFields {
   outputTokens?: number;
   books?: number;
   truncated?: boolean;
+  quota?: "ok" | "user" | "global" | "error";
+  remaining?: number;
   skipped?: number;
   kind?: ModelErrorKind;
   errorClass?: string;
@@ -52,8 +58,9 @@ interface LogFields {
 }
 
 /**
- * The reading-order endpoint, behind a Supabase session and an allowlist. It
- * fails closed: the model is called only when every check before it cleared.
+ * The reading-order endpoint, behind a Supabase session and a daily quota. It
+ * fails closed: the model is called only when the body guard, the session and
+ * the slot claim all cleared.
  * Responses never echo the request or an upstream message, and the single log
  * line per POST carries counts and durations only.
  */
@@ -67,7 +74,8 @@ export async function handleReadingOrder(req: Request, deps: HandlerDeps): Promi
   };
   const reply = (error: ErrorCode, status: number, extra: Partial<LogFields> = {}) => {
     log({ outcome: error, status, ...extra });
-    return fail(error, status);
+    // The slot is spent once the model ran, so a failure after the claim still tells the caller what is left.
+    return status === 502 && extra.remaining !== undefined ? json({ error, remaining: extra.remaining }, status) : fail(error, status);
   };
 
   try {
@@ -87,10 +95,10 @@ export async function handleReadingOrder(req: Request, deps: HandlerDeps): Promi
     if (req.method === "GET") {
       const who = await session(req.headers.get("authorization"));
       if (!who) return fail("unauthorized", 401);
-      return json({ enabled: isAllowed(who.userId, env.READING_ORDER_USER_IDS) }, 200);
+      return json({ enabled: true }, 200);
     }
 
-    // POST: body guard first (cheap, no network), then session, then allowlist.
+    // POST: body guard first (cheap, no network), then consent, then session, then the quota slot.
     const text = await req.text();
     if (text.length > MAX_BODY_CHARS) return reply("bad_request", 400);
     let body: unknown;
@@ -99,13 +107,24 @@ export async function handleReadingOrder(req: Request, deps: HandlerDeps): Promi
     } catch {
       return reply("bad_request", 400);
     }
+    // The client sends consent: true once the person agreed to the transfer; an old bundle has no such step.
+    if (typeof body === "object" && body !== null && !Array.isArray(body)) {
+      const { consent, ...rest } = body as Record<string, unknown>;
+      if (consent !== true) return reply("consent_required", 400);
+      body = rest;
+    }
     const parsed = parseRequest(body, started);
     if (!parsed.ok) return reply(parsed.error, parsed.status);
     const counts = { books: parsed.books.length, truncated: parsed.truncated, skipped: parsed.skipped };
 
     const who = await session(req.headers.get("authorization"));
     if (!who) return reply("unauthorized", 401, counts);
-    if (!isAllowed(who.userId, env.READING_ORDER_USER_IDS)) return reply("forbidden", 403, counts);
+
+    const slot = await deps.claimSlot(who.token, { url, anonKey });
+    if (slot.kind === "error") return reply("quota_unavailable", 503, { ...counts, quota: "error" });
+    if (slot.kind === "user") return reply("quota_user", 429, { ...counts, quota: "user", remaining: 0 });
+    if (slot.kind === "global") return reply("quota_global", 429, { ...counts, quota: "global", remaining: 0 });
+    const remaining = slot.kind === "ok" ? slot.remaining : 0;
 
     const { system, user, schema, shortToBook } = buildModelInput(parsed.books, started);
     let answer;
@@ -115,6 +134,8 @@ export async function handleReadingOrder(req: Request, deps: HandlerDeps): Promi
       if (error instanceof ModelError) {
         return reply("model_failed", 502, {
           ...counts,
+          quota: "ok",
+          remaining,
           kind: error.kind,
           upstreamStatus: error.status,
           errorType: error.errorType,
@@ -122,7 +143,7 @@ export async function handleReadingOrder(req: Request, deps: HandlerDeps): Promi
         });
       }
       const errorClass = error instanceof Error ? error.constructor.name : typeof error;
-      return reply("model_failed", 502, { ...counts, kind: "unexpected", errorClass });
+      return reply("model_failed", 502, { ...counts, quota: "ok", remaining, kind: "unexpected", errorClass });
     }
 
     const result = validateResult(answer.raw, shortToBook);
@@ -131,6 +152,8 @@ export async function handleReadingOrder(req: Request, deps: HandlerDeps): Promi
       outcome: "ok",
       status: 200,
       ...counts,
+      quota: "ok",
+      remaining,
       model: answer.model,
       fallback: answer.fallback,
       returned: Array.isArray(proposed) ? proposed.length : 0,
@@ -138,7 +161,7 @@ export async function handleReadingOrder(req: Request, deps: HandlerDeps): Promi
       inputTokens: answer.usage.input,
       outputTokens: answer.usage.output,
     });
-    return json({ result, truncated: parsed.truncated }, 200);
+    return json({ result, truncated: parsed.truncated, remaining }, 200);
   } catch (error) {
     const name = error instanceof Error ? error.constructor.name : typeof error;
     log({ outcome: "error", status: 500, errorClass: name });
