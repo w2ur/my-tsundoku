@@ -109,6 +109,7 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
 
   // Modal behaviour: focus in, focus back, Escape, Tab kept inside, page behind frozen.
   useEffect(() => {
+    closedRef.current = false; // strict mode runs the cleanup once before the real mount
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = panelRef.current;
     panel?.focus();
@@ -148,7 +149,8 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
     };
   }, []);
 
-  const ask = useCallback(async () => {
+  // `consented`: the reader just accepted, so the stored row is not consulted (it may not be writable).
+  const ask = useCallback(async (consented = false) => {
     if (controllerRef.current) return; // one request at a time, whatever the taps
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -157,7 +159,7 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
       const userId = await currentUserId();
       if (controller.signal.aborted) return;
       if (!userId) throw new ReadingOrderError("failed");
-      if (!(await hasConsent(userId))) {
+      if (!consented && !(await hasConsent(userId))) {
         if (controller.signal.aborted) return;
         setStatus({ kind: "idle" });
         setConsenting(true);
@@ -186,7 +188,11 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
 
   const accept = useCallback(async () => {
     const userId = await currentUserId();
-    if (!userId) return;
+    if (!userId) {
+      setConsenting(false);
+      setStatus({ kind: "error", error: "failed" });
+      return;
+    }
     try {
       await giveConsent(userId);
     } catch {
@@ -194,7 +200,7 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
     }
     if (closedRef.current) return; // closed while the choice was being stored: nothing is sent
     setConsenting(false);
-    void ask();
+    void ask(true);
   }, [ask]);
 
   const loading = status.kind === "loading";

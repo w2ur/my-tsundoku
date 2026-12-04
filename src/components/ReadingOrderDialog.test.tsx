@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { StrictMode } from "react";
 import { render, screen, cleanup, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
@@ -346,6 +347,42 @@ describe("ReadingOrderDialog", () => {
       expect(screen.getByRole("button", { name: "Demander" })).toBeInTheDocument();
       expect(fetchMock).not.toHaveBeenCalled();
       expect(await db.settings.get("readingOrder:consent:u1")).toBeUndefined();
+    });
+
+    // Regression: strict mode runs the effect cleanup once on mount; a "closed" flag set there and never reset
+    // made accept store the consent and send nothing.
+    it("sends the accepted request under React strict mode", async () => {
+      await noConsent();
+      fetchMock.mockResolvedValue(answer());
+      render(
+        <StrictMode>
+          <PreferencesProvider>
+            <ReadingOrderDialog books={BOOKS} onClose={vi.fn()} />
+          </PreferencesProvider>
+        </StrictMode>,
+      );
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Demander" }, { timeout: 5000 }));
+      await user.click(await screen.findByRole("button", { name: "Accepter et demander" }));
+      await screen.findByText("Reason for alpha.");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends the accepted request once even when the consent cannot be stored", async () => {
+      await noConsent();
+      fetchMock.mockResolvedValue(answer());
+      const realPut = db.settings.put.bind(db.settings);
+      vi.spyOn(db.settings, "put").mockImplementation(((...args: Parameters<typeof realPut>) =>
+        String(args[0].key).startsWith("readingOrder:consent:")
+          ? Promise.reject(new Error("quota"))
+          : realPut(...args)) as typeof realPut);
+      open();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Demander" }, { timeout: 5000 }));
+      await user.click(await screen.findByRole("button", { name: "Accepter et demander" }));
+      await screen.findByText("Reason for alpha.");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("button", { name: "Accepter et demander" })).not.toBeInTheDocument();
     });
 
     it("sends the request after accepting, and does not ask again", async () => {

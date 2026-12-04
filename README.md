@@ -49,7 +49,7 @@ Without an account, your books, notes and settings stay in your browser’s own 
 
 Signing in (a one-time code sent to your e-mail, no password) copies your library to Supabase, in its West EU region, so the same library follows you across devices. When a synced book has no Open Library record, its title, author and ISBN are copied, with no link to your account, into a shared catalogue that helps other readers find it; this is on by default and can be turned off in Settings.
 
-The reading order is the one feature that sends your library elsewhere. Only when you ask, signed in and after you agree, the titles, authors, columns, reading flag and date added of your books go through the app’s server to Anthropic; your notes do not. There is a small daily limit.
+The reading order is the one feature that sends your library elsewhere. Only when you ask, signed in and after you agree, the titles, authors, columns, reading flag and date added of your books, from every column except the wish list, go through the app’s server to Anthropic; your notes do not. To keep the daily limit, a request counter per account is kept at Supabase for 30 days and deleted with the account.
 
 The full notice: [Privacy](https://www.my-tsundoku.app/en/privacy).
 
