@@ -12,6 +12,7 @@ Versions live in `package.json`.
 - **@dnd-kit/core + @dnd-kit/sortable** for drag-and-drop
 - **motion** for animations
 - **@zxing/browser** for barcode scanning
+- **@anthropic-ai/sdk** for the reading-order route (`/api/reading-order`): server-side only, open to the accounts listed in `READING_ORDER_USER_IDS`
 - **react-image-crop** for cover photo cropping
 - **Vitest** for testing
 
