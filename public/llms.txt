@@ -1,6 +1,6 @@
 # My Tsundoku
 
-> Organize your tsundoku — the to-be-read pile — and your library in four piles: wishlist, tsundoku, library, to sell. Free, offline, open-source book tracker.
+> Organize your tsundoku — the to-be-read pile — and your library in four piles: to buy, tsundoku, library, let go. Free, offline, open-source book tracker.
 
 My Tsundoku sorts your book collection into four clear piles. Free · no account · offline · open source. Everything is stored on your device, unless you turn on sync, and works offline. Install it on your phone like a native app; syncing across devices stays optional. My Tsundoku is free software (AGPL), with no ads and only anonymous audience measurement. Made by one person, William Revah. French at the bare paths, English under /en.
 

@@ -81,7 +81,7 @@ const FR: LandingContent = {
   screenshotAlt:
     "Le tableau My Tsundoku rempli : quatre piles de livres, des envies d’achat à la bibliothèque",
   metaDescription:
-    "Organisez votre pile à lire (PAL) et votre bibliothèque en quatre piles : envies, tsundoku, bibliothèque, à revendre. Gratuit, hors ligne, open source.",
+    "Organisez votre pile à lire (PAL) et votre bibliothèque en quatre piles : à acheter, tsundoku, bibliothèque, s’en séparer. Gratuit, hors ligne, open source.",
 };
 
 const EN: LandingContent = {
@@ -133,7 +133,7 @@ const EN: LandingContent = {
   screenshotAlt:
     "The My Tsundoku board filled in: four piles of books, from wishlist to library",
   metaDescription:
-    "Organize your tsundoku — the to-be-read pile — and your library in four piles: wishlist, tsundoku, library, to sell. Free, offline, open-source book tracker.",
+    "Organize your tsundoku — the to-be-read pile — and your library in four piles: to buy, tsundoku, library, let go. Free, offline, open-source book tracker.",
 };
 
 export const LANDING: Record<Locale, LandingContent> = { fr: FR, en: EN };
