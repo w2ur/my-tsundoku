@@ -127,6 +127,18 @@ describe("composeNotice", () => {
     expect(composeNotice("en").map((s) => s.id)).toEqual(expected);
   });
 
+  it("composes the reading-order section after the searches, hidden while pending", () => {
+    const compose = PRIVACY_SOURCES.site.compose;
+    expect(compose.indexOf("site:reading-order")).toBe(compose.indexOf("site:lookups") + 1);
+    const section = resolveEntry("site:reading-order", PRIVACY_SOURCES);
+    // Lifting the status is the act of publishing it: this flips with the commit that opens Stage 2.
+    expect(isPending(section)).toBe(true);
+    for (const locale of ["fr", "en"] as const) {
+      expect(composeNotice(locale).map((s) => s.id)).not.toContain("reading-order");
+      expect(textOf(locale)).not.toMatch(/Anthropic/);
+    }
+  });
+
   it("never renders a pending section", () => {
     const captcha = resolveEntry("site:captcha", PRIVACY_SOURCES);
     // Control: the captcha section is in the compose list and marked pending.
