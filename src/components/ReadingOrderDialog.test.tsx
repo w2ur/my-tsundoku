@@ -450,6 +450,32 @@ describe("ReadingOrderDialog", () => {
       expect(screen.queryByText(/demandes? possibles?/)).not.toBeInTheDocument();
     });
 
+    it("failed with remaining 0 hides retry and does not invite to ask again", async () => {
+      failWith(502, { error: "model_failed", remaining: 0 });
+      open();
+      await userEvent.click(await screen.findByRole("button", { name: "Demander" }, { timeout: 5000 }));
+      expect(await screen.findByText(/il ne reste plus de demande aujourd'hui\. Revenez demain\./)).toBeInTheDocument();
+      expect(screen.queryByText(/Vous pouvez demander à nouveau/)).not.toBeInTheDocument();
+      expect(screen.queryByText("Plus de demande possible aujourd'hui.")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Demander/ })).not.toBeInTheDocument();
+    });
+
+    it("a result with remaining 0 hides retry", async () => {
+      fetchMock.mockResolvedValue(answer(RESULT, false, 0));
+      open();
+      await userEvent.click(await screen.findByRole("button", { name: "Demander" }, { timeout: 5000 }));
+      expect(await screen.findByText("Plus de demande possible aujourd'hui.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Demander/ })).not.toBeInTheDocument();
+    });
+
+    it("a result with remaining 1 keeps retry", async () => {
+      fetchMock.mockResolvedValue(answer(RESULT, false, 1));
+      open();
+      await userEvent.click(await screen.findByRole("button", { name: "Demander" }, { timeout: 5000 }));
+      await screen.findByText("Encore une demande possible aujourd'hui.");
+      expect(screen.getByRole("button", { name: "Demander à nouveau" })).toBeInTheDocument();
+    });
+
     it("the failed message carries the remaining count from a 502", async () => {
       failWith(502, { error: "model_failed", remaining: 1 });
       open();

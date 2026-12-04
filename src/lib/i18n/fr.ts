@@ -197,6 +197,7 @@ const fr = {
   readingOrder_error_pile_too_small: "Il faut au moins deux livres à lire qui ne sont pas en cours.",
   readingOrder_error_offline: "Pas de connexion : cette proposition a besoin d'Internet.",
   readingOrder_error_failed: "La demande n'a pas abouti. Vous pouvez demander à nouveau.",
+  readingOrder_error_failed_noneLeft: "La demande n'a pas abouti, et il ne reste plus de demande aujourd'hui. Revenez demain.",
   readingOrder_error_quota_user: "Vous avez utilisé vos demandes du jour. Revenez demain.",
   readingOrder_error_quota_global: "Trop de demandes aujourd'hui pour tout le monde. Revenez demain.",
   readingOrder_basis_cycle: "Dans l'ordre du cycle",

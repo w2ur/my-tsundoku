@@ -205,7 +205,9 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
 
   const loading = status.kind === "loading";
   const hasAnswered = Boolean(last) || status.kind === "error";
-  const canRetry = status.kind !== "error" || !NO_RETRY.has(status.error);
+  // The latest known count of this dialog session: from the answer just received, or from a failed 502.
+  const noneLeft = status.kind === "error" ? status.remaining === 0 : remaining === 0;
+  const canRetry = (status.kind !== "error" || !NO_RETRY.has(status.error)) && !noneLeft;
 
   const next = (last?.result.next ?? []).flatMap((item) => {
     const book = unread.get(item.bookId);
@@ -280,8 +282,10 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
                 {loading && <p>{t("readingOrder_loading")}</p>}
                 {status.kind === "error" && (
                   <p className="text-danger">
-                    {t(ERROR_KEY[status.error])}
-                    {status.remaining !== undefined && ` ${remainingLine(status.remaining)}`}
+                    {status.error === "failed" && status.remaining === 0
+                      ? t("readingOrder_error_failed_noneLeft")
+                      : t(ERROR_KEY[status.error])}
+                    {status.remaining !== undefined && status.remaining > 0 && ` ${remainingLine(status.remaining)}`}
                   </p>
                 )}
               </div>
