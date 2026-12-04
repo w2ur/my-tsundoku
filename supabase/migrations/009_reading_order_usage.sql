@@ -27,8 +27,8 @@
 -- BEFORE APPLYING — read-only checks, in the SQL editor:
 --   -- Migration 008 is in place (expect 1 row: owner_delete_community_book).
 --   SELECT proname FROM pg_proc WHERE proname = 'owner_delete_community_book';
---   -- pg_cron is enabled (expect 1 row); if not, enable it under
---   -- Database > Extensions and re-run this file.
+--   -- pg_cron is enabled (expect 1 row; this file enables it
+--   -- if missing, which needs the Database > Extensions switch on a hosted project).
 --   SELECT extname FROM pg_extension WHERE extname = 'pg_cron';
 
 CREATE TABLE IF NOT EXISTS reading_order_usage (

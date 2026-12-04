@@ -7,7 +7,7 @@ import { SESSION_CHECK_TIMEOUT_MS } from "./auth";
 import { maxDuration } from "@/app/api/reading-order/route";
 
 const NOW = Date.UTC(2026, 11, 2);
-const OWNER = "user-listed";
+const USER_ID = "user-listed";
 const ENV = {
   ANTHROPIC_API_KEY: "sk-test",
   NEXT_PUBLIC_SUPABASE_URL: "https://sb.test",
@@ -42,7 +42,7 @@ const get = (token: string | null = "tok") =>
 
 function deps(over: Partial<HandlerDeps> = {}) {
   const verifyBearer = vi.fn(async (header: string | null) =>
-    header === "Bearer tok" ? { userId: OWNER, token: "tok" } : header === "Bearer other" ? { userId: "stranger", token: "other" } : null,
+    header === "Bearer tok" ? { userId: USER_ID, token: "tok" } : header === "Bearer other" ? { userId: "stranger", token: "other" } : null,
   );
   const callModel = vi.fn(async () => ({
     raw: { next: [{ id: "p01", reason: "Parce que.", basis: "cycle" }, { id: "ZZZ", reason: "x", basis: "cycle" }], threads: [], unknown: [] },
@@ -242,6 +242,19 @@ describe("handleReadingOrder", () => {
     expect(s.info.mock.calls[0][1]).toMatchObject({ outcome: "quota_global", quota: "global", remaining: 0 });
   });
 
+  it("503 when the slot answer is off-contract, model never called", async () => {
+    for (const odd of [{}, { kind: "weird" }, undefined]) {
+      const s = spies();
+      const { d, callModel } = deps({ claimSlot: vi.fn(async () => odd) as unknown as HandlerDeps["claimSlot"] });
+      const res = await handleReadingOrder(post({ books: BOOKS, consent: true }), d);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "quota_unavailable" });
+      expect(callModel).not.toHaveBeenCalled();
+      expect(s.info.mock.calls[0][1]).toMatchObject({ outcome: "quota_unavailable", quota: "error" });
+      s.info.mockRestore();
+    }
+  });
+
   it("503 when the quota check errors, model never called", async () => {
     const s = spies();
     const { d, callModel } = deps({ claimSlot: vi.fn(async () => ({ kind: "error" as const })) });
@@ -344,6 +357,6 @@ describe("handleReadingOrder", () => {
       expect(logged).not.toContain(b.title);
       expect(logged).not.toContain(b.author);
     }
-    expect(logged).not.toContain(OWNER);
+    expect(logged).not.toContain(USER_ID);
   });
 });

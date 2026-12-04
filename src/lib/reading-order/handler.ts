@@ -121,10 +121,13 @@ export async function handleReadingOrder(req: Request, deps: HandlerDeps): Promi
     if (!who) return reply("unauthorized", 401, counts);
 
     const slot = await deps.claimSlot(who.token, { url, anonKey });
-    if (slot.kind === "error") return reply("quota_unavailable", 503, { ...counts, quota: "error" });
-    if (slot.kind === "user") return reply("quota_user", 429, { ...counts, quota: "user", remaining: 0 });
-    if (slot.kind === "global") return reply("quota_global", 429, { ...counts, quota: "global", remaining: 0 });
-    const remaining = slot.kind === "ok" ? slot.remaining : 0;
+    // Allow-list: only an explicit "ok" reaches the model; any other answer, including an off-contract one, is a 503.
+    if (slot?.kind !== "ok") {
+      if (slot?.kind === "user") return reply("quota_user", 429, { ...counts, quota: "user", remaining: 0 });
+      if (slot?.kind === "global") return reply("quota_global", 429, { ...counts, quota: "global", remaining: 0 });
+      return reply("quota_unavailable", 503, { ...counts, quota: "error" });
+    }
+    const { remaining } = slot;
 
     const { system, user, schema, shortToBook } = buildModelInput(parsed.books, started);
     let answer;
