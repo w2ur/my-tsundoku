@@ -73,7 +73,9 @@ afterEach(() => {
 describe("ReadingOrderDialog", () => {
   it("opens on a lede and a request button when nothing is stored", async () => {
     open();
-    expect(await screen.findByRole("button", { name: "Demander" })).toBeInTheDocument();
+    // First test of the file: it pays the cold start (database open, first render), about half of the
+    // default one-second wait when run alone, and more than all of it when the whole suite runs on a busy machine.
+    expect(await screen.findByRole("button", { name: "Demander" }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Par où continuer" })).toHaveAttribute("aria-modal", "true");
     expect(fetchMock).not.toHaveBeenCalled();
   });
