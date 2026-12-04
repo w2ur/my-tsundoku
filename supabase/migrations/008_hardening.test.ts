@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
+import { createHarness, migration, withoutCron } from "./pglite-harness";
+
+type Harness = Awaited<ReturnType<typeof createHarness>>;
 
 // Runs migrations 001-008 on a real Postgres (PGlite, in-process WASM) behind
 // minimal stand-ins for what Supabase provides: the anon/authenticated roles,
@@ -10,55 +11,11 @@ import { PGlite } from "@electric-sql/pglite";
 // Each behaviour is first shown to hold on the pre-008 schema (the control), so
 // a green result cannot come from a harness that refuses everything.
 
-const dir = join(process.cwd(), "supabase/migrations");
-const migration = (file: string) => readFileSync(join(dir, file), "utf8");
-
-// pg_cron is a Supabase extension PGlite does not ship; the schedule is the only
-// thing in 007 that needs it, and the purge itself is not under test here.
-const withoutCron = (sql: string) =>
-  sql.replace(/CREATE EXTENSION IF NOT EXISTS pg_cron;/, "").replace(/SELECT cron\.schedule\([\s\S]*?\);\n/, "");
-
-const SUPABASE_STANDINS = `
-  CREATE ROLE anon NOLOGIN;
-  CREATE ROLE authenticated NOLOGIN;
-  CREATE SCHEMA auth;
-  CREATE TABLE auth.users (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), email text);
-  CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
-    $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-  CREATE SCHEMA storage;
-  CREATE TABLE storage.objects (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    bucket_id text NOT NULL,
-    name text NOT NULL,
-    body text NOT NULL DEFAULT '',
-    UNIQUE (bucket_id, name)
-  );
-  ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
-  CREATE FUNCTION storage.foldername(name text) RETURNS text[] LANGUAGE sql IMMUTABLE AS
-    $$ SELECT (string_to_array(name, '/'))[1:cardinality(string_to_array(name, '/')) - 1] $$;
-  GRANT USAGE ON SCHEMA public, auth, storage TO anon, authenticated;
-  GRANT EXECUTE ON FUNCTION auth.uid() TO anon, authenticated;
-  GRANT EXECUTE ON FUNCTION storage.foldername(text) TO anon, authenticated;
-  GRANT ALL ON storage.objects TO anon, authenticated;
-  -- Supabase grants every new public table to both roles; the migrations then revoke.
-  ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;
-  -- ...and every new public function too, so a REVOKE from PUBLIC alone leaves anon able to execute.
-  ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated;
-`;
-
 const ALICE = "11111111-1111-4111-8111-111111111111";
 const BOB = "22222222-2222-4222-8222-222222222222";
 
 let db: PGlite;
-
-async function as<T>(role: "anon" | "authenticated", uid: string | null, run: () => Promise<T>): Promise<T> {
-  await db.exec(`SELECT set_config('request.jwt.claim.sub', '${uid ?? ""}', false); SET ROLE ${role};`);
-  try {
-    return await run();
-  } finally {
-    await db.exec("RESET ROLE");
-  }
-}
+let as: Harness["as"];
 
 const insertBook = (id: string, uid: string, over: { title?: string; author?: string; isbn?: string | null } = {}) =>
   db.query(
@@ -68,8 +25,7 @@ const insertBook = (id: string, uid: string, over: { title?: string; author?: st
   );
 
 beforeAll(async () => {
-  db = new PGlite();
-  await db.exec(SUPABASE_STANDINS);
+  ({ db, as } = await createHarness());
   for (const file of [
     "001_initial_schema.sql",
     "002_delete_own_account.sql",

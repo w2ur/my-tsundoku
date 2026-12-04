@@ -15,7 +15,9 @@ Copy `.env.example` to `.env.local` and fill it in.
 
 ## Database migrations
 
-Apply `supabase/migrations/*.sql` in numeric order in the Supabase SQL editor, reading each file's BEFORE APPLYING header first (008 has pre-checks).
+Apply `supabase/migrations/*.sql` in numeric order in the Supabase SQL editor, reading each file's BEFORE APPLYING header first (008 and 009 have pre-checks).
+
+Migration `009_reading_order_usage.sql` creates the reading-order daily quota (both ceilings are constants in its `claim_reading_order_slot()`). Apply it before deploying the code that calls the function: until then the route fails closed. Its header holds the pre-check (008 applied, pg_cron available). Probe after applying: `SELECT jobname, schedule, active FROM cron.job WHERE jobname = 'purge-reading-order-usage';` returns one active row, and a signed-in call to `claim_reading_order_slot` answers `allowed: true`.
 
 ## Build and tests
 
