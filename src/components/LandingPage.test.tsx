@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("@/lib/entry", () => ({ enterApp: vi.fn(async () => undefined) }));
@@ -100,6 +101,38 @@ describe.each(["fr", "en"] as const)("LandingPage (%s)", (locale) => {
     expect(data.name).toBe("My Tsundoku");
     expect(data.offers.price).toBe("0");
     expect(payload).not.toMatch(/<\/script/i);
+  });
+
+  // Both landings describe one app: a shared @id is what lets a reader merge them.
+  it("carries the one app @id in its language", () => {
+    const { doc } = page(locale);
+    const data = JSON.parse(doc.querySelector('script[type="application/ld+json"]')!.textContent ?? "");
+    expect(data["@id"]).toBe("https://www.my-tsundoku.app/#app");
+    expect(data.inLanguage).toBe(locale);
+    expect(data.description).toBe(content.metaDescription);
+    expect(data.isAccessibleForFree).toBe(true);
+  });
+});
+
+// Before public/llms.txt, /llms.txt answered 404 with the app's HTML. The file
+// quotes the English landing; a copy edit there must reach it too.
+describe("public/llms.txt", () => {
+  const llms = readFileSync(join(process.cwd(), "public/llms.txt"), "utf-8");
+  it("is markdown that quotes the English landing", () => {
+    expect(llms.startsWith("# My Tsundoku\n")).toBe(true);
+    for (const sentence of [
+      LANDING.en.metaDescription,
+      LANDING.en.heroSubtitle,
+      LANDING.en.reassurance,
+      LANDING.en.scan.body,
+      LANDING.en.privacy.body,
+    ]) {
+      expect(llms).toContain(sentence);
+    }
+  });
+  it("links the privacy notice and the code where they live", () => {
+    expect(llms).toContain(`(https://www.my-tsundoku.app${PRIVACY_PATHS.en})`);
+    expect(llms).toContain(`(${CODE_URL})`);
   });
 });
 

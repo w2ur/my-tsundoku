@@ -19,15 +19,21 @@ const ASSET_SUFFIX = { fr: "", en: "-en" } as const;
 export default function LandingPage({ locale, standalone = locale === "en" }: LandingPageProps) {
   const content = LANDING[locale];
   const suffix = ASSET_SUFFIX[locale];
+  // One @id in both languages, so a search or answer engine reads the French
+  // and English landings as one app rather than two.
   const jsonLd = {
     "@context": "https://schema.org",
+    "@id": "https://www.my-tsundoku.app/#app",
     "@type": "SoftwareApplication",
     name: "My Tsundoku",
     description: content.metaDescription,
     url: "https://www.my-tsundoku.app",
+    inLanguage: locale,
     applicationCategory: "LifestyleApplication",
     operatingSystem: "Web",
     offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" },
+    isAccessibleForFree: true,
+    publisher: { "@type": "Person", name: "William Revah", url: "https://william.revah.paris" },
   };
 
   return (
