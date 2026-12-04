@@ -127,6 +127,17 @@ describe("composeNotice", () => {
     expect(composeNotice("en").map((s) => s.id)).toEqual(expected);
   });
 
+  it("renders the reading-order section right after the searches", () => {
+    const compose = PRIVACY_SOURCES.site.compose;
+    expect(compose.indexOf("site:reading-order")).toBe(compose.indexOf("site:lookups") + 1);
+    expect(isPending(resolveEntry("site:reading-order", PRIVACY_SOURCES))).toBe(false);
+    for (const locale of ["fr", "en"] as const) {
+      const ids = composeNotice(locale).map((s) => s.id);
+      expect(ids.indexOf("reading-order")).toBe(ids.indexOf("lookups") + 1);
+      expect(textOf(locale)).toMatch(/Anthropic/);
+    }
+  });
+
   it("never renders a pending section", () => {
     const captcha = resolveEntry("site:captcha", PRIVACY_SOURCES);
     // Control: the captcha section is in the compose list and marked pending.

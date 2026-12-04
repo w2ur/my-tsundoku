@@ -8,6 +8,18 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: "2.11.0",
+    date: "2026-12-04",
+    changes: {
+      fr: [
+        "« Par où continuer » est ouvert à tous les comptes connectés : un accord est demandé avant le premier envoi, et le nombre de demandes possibles chaque jour est limité",
+      ],
+      en: [
+        "\"Where to go next\" is open to every signed-in account: you are asked to agree before the first send, and the number of requests per day is limited",
+      ],
+    },
+  },
+  {
     version: "2.10.1",
     date: "2026-11-16",
     changes: {

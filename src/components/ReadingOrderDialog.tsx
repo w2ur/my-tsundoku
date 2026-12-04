@@ -9,7 +9,10 @@ import type { Basis } from "@/lib/reading-order/types";
 import type { TranslationKeys } from "@/lib/i18n";
 import {
   ReadingOrderError,
+  currentUserId,
   getLast,
+  giveConsent,
+  hasConsent,
   requestReadingOrder,
   setLast,
   type ReadingOrderErrorKind,
@@ -37,12 +40,25 @@ const ERROR_KEY: Record<ReadingOrderErrorKind, TranslationKeys> = {
   pile_too_small: "readingOrder_error_pile_too_small",
   offline: "readingOrder_error_offline",
   failed: "readingOrder_error_failed",
+  quota_user: "readingOrder_error_quota_user",
+  quota_global: "readingOrder_error_quota_global",
 };
+
+/** Both quota errors mean "not today": asking again would be refused. */
+const NO_RETRY: ReadonlySet<ReadingOrderErrorKind> = new Set(["pile_too_small", "quota_user", "quota_global"]);
+
+function remainingKey(n: number): TranslationKeys {
+  if (n <= 0) return "readingOrder_remaining_none";
+  return n === 1 ? "readingOrder_remaining_one" : "readingOrder_remaining_other";
+}
 
 // aria-disabled buttons stay in the list: they are still focusable, and the trap must know them.
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
-type Status = { kind: "idle" } | { kind: "loading" } | { kind: "error"; error: ReadingOrderErrorKind };
+type Status =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "error"; error: ReadingOrderErrorKind; remaining?: number };
 
 function SmallCover({ book }: { book: Book }) {
   return (
@@ -61,6 +77,9 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<AbortController | null>(null);
+  const closedRef = useRef(false);
+  // Counts accept presses and cancels: an accept that finds the number changed was cancelled meanwhile.
+  const consentRunRef = useRef(0);
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -69,6 +88,10 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
   // undefined while the stored answer is being read, null when there is none.
   const [last, setLastState] = useState<StoredReadingOrder | null | undefined>(undefined);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
+  // Requests left today, for the answer received in this session only: a reopened answer shows none.
+  const [remaining, setRemaining] = useState<number | null>(null);
+  // The send notice as a step: shown before the first call for this account on this device.
+  const [consenting, setConsenting] = useState(false);
 
   // The books are resolved at render time, so a title edited or a book moved since the
   // answer was stored shows as it is now, and a book that left the pile disappears.
@@ -88,6 +111,7 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
 
   // Modal behaviour: focus in, focus back, Escape, Tab kept inside, page behind frozen.
   useEffect(() => {
+    closedRef.current = false; // strict mode runs the cleanup once before the real mount
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = panelRef.current;
     panel?.focus();
@@ -121,35 +145,85 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = previousOverflow;
+      closedRef.current = true;
       controllerRef.current?.abort();
       opener?.focus();
     };
   }, []);
 
-  const ask = useCallback(async () => {
+  // `consented`: the reader just accepted, so the stored row is not consulted (it may not be writable).
+  const ask = useCallback(async (consented = false) => {
     if (controllerRef.current) return; // one request at a time, whatever the taps
     const controller = new AbortController();
     controllerRef.current = controller;
     setStatus({ kind: "loading" });
     try {
-      const answer = await requestReadingOrder(books, controller.signal);
+      const userId = await currentUserId();
+      if (controller.signal.aborted) return;
+      if (!userId) throw new ReadingOrderError("failed");
+      if (!consented && !(await hasConsent(userId))) {
+        if (controller.signal.aborted) return;
+        setStatus({ kind: "idle" });
+        setConsenting(true);
+        return; // nothing is sent until the reader accepts
+      }
+      const { remaining: left, ...answer } = await requestReadingOrder(books, controller.signal);
       if (controller.signal.aborted) return;
       const stored = { at: Date.now(), ...answer };
       await setLast(stored).catch(() => undefined); // a full disk must not hide the answer
       if (controller.signal.aborted) return; // closed meanwhile: the answer is stored, the state is gone
       setLastState(stored);
+      setRemaining(left);
       setStatus({ kind: "idle" });
     } catch (error) {
       if (controller.signal.aborted) return;
-      setStatus({ kind: "error", error: error instanceof ReadingOrderError ? error.kind : "failed" });
+      // The count only changes when the error carries one: an offline error says nothing about the quota.
+      if (error instanceof ReadingOrderError) {
+        if (error.remaining !== undefined) setRemaining(error.remaining);
+        else if (error.kind === "quota_user" || error.kind === "quota_global") setRemaining(0);
+      }
+      setStatus(
+        error instanceof ReadingOrderError
+          ? { kind: "error", error: error.kind, remaining: error.remaining }
+          : { kind: "error", error: "failed" },
+      );
     } finally {
       if (controllerRef.current === controller) controllerRef.current = null;
     }
   }, [books]);
 
+  const accept = useCallback(async () => {
+    const run = ++consentRunRef.current;
+    const cancelled = () => closedRef.current || consentRunRef.current !== run;
+    try {
+      const userId = await currentUserId();
+      if (cancelled()) return;
+      if (!userId) throw new ReadingOrderError("failed");
+      try {
+        await giveConsent(userId);
+      } catch {
+        // Not stored (private mode, full disk): this request goes ahead and the step comes back next time.
+      }
+      if (cancelled()) return; // closed or cancelled while the choice was being stored: nothing is sent
+      setConsenting(false);
+      void ask(true);
+    } catch {
+      if (cancelled()) return;
+      setConsenting(false);
+      setStatus({ kind: "error", error: "failed" });
+    }
+  }, [ask]);
+
+  const cancelConsent = useCallback(() => {
+    consentRunRef.current++;
+    setConsenting(false);
+  }, []);
+
   const loading = status.kind === "loading";
   const hasAnswered = Boolean(last) || status.kind === "error";
-  const canRetry = status.kind !== "error" || status.error !== "pile_too_small";
+  // The latest known count of this dialog session: from the answer just received, or from a failed 502.
+  const noneLeft = (status.kind === "error" && status.remaining !== undefined ? status.remaining : remaining) === 0;
+  const canRetry = (status.kind !== "error" || !NO_RETRY.has(status.error)) && !noneLeft;
 
   const next = (last?.result.next ?? []).flatMap((item) => {
     const book = unread.get(item.bookId);
@@ -164,6 +238,8 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
   const date = last
     ? new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(new Date(last.at))
     : "";
+
+  const remainingLine = (n: number) => t(remainingKey(n)).replace("{n}", String(n));
 
   const askLabel = hasAnswered ? t("readingOrder_askAgain") : t("readingOrder_ask");
   const askStyle = hasAnswered
@@ -214,18 +290,42 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
               {last ? (
                 <p className="text-xs text-subtle">{t("readingOrder_proposedOn").replace("{date}", date)}</p>
               ) : (
-                <>
-                  <p className="text-sm text-muted">{t("readingOrder_lede")}</p>
-                  <p className="text-xs text-subtle">{t("readingOrder_sendNotice")}</p>
-                </>
+                <p className="text-sm text-muted">{t("readingOrder_lede")}</p>
               )}
+              {(!last || consenting) && <p className="text-xs text-subtle">{t("readingOrder_sendNotice")}</p>}
 
               <div aria-live="polite" className="text-sm text-muted">
                 {loading && <p>{t("readingOrder_loading")}</p>}
-                {status.kind === "error" && <p className="text-danger">{t(ERROR_KEY[status.error])}</p>}
+                {status.kind === "error" && (
+                  <p className="text-danger">
+                    {status.error === "failed" && status.remaining === 0
+                      ? t("readingOrder_error_failed_noneLeft")
+                      : t(ERROR_KEY[status.error])}
+                    {status.remaining !== undefined && status.remaining > 0 && ` ${remainingLine(status.remaining)}`}
+                  </p>
+                )}
               </div>
 
-              {canRetry && (
+              {consenting && (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void accept()}
+                    className="min-h-11 sm:min-h-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors bg-forest text-paper hover:opacity-90"
+                  >
+                    {t("readingOrder_consentAccept")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={cancelConsent}
+                    className="min-h-11 sm:min-h-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors border border-border-strong text-ink hover:bg-cream"
+                  >
+                    {t("readingOrder_consentCancel")}
+                  </button>
+                </div>
+              )}
+
+              {canRetry && !consenting && (
                 <button
                   type="button"
                   aria-disabled={loading}
@@ -240,6 +340,7 @@ export default function ReadingOrderDialog({ books, onClose }: ReadingOrderDialo
 
               {last && (
                 <>
+                  {remaining !== null && !(status.kind === "error" && (status.error === "quota_user" || status.error === "quota_global")) && <p className="text-xs text-subtle">{remainingLine(remaining)}</p>}
                   {last.truncated && <p className="text-sm text-muted">{t("readingOrder_truncated")}</p>}
 
                   {next.length === 0 && threads.length === 0 ? (

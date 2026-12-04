@@ -1,7 +1,7 @@
 {
   "block": "site",
   "site": "www.my-tsundoku.app",
-  "updated": "2026-10-21",
+  "updated": "2026-12-04",
   "status": "draft — owner approval required",
   "routes": {
     "fr": "/confidentialite",
@@ -18,6 +18,7 @@
     "site:catalogue",
     "site:public-shelf",
     "site:lookups",
+    "site:reading-order",
     "site:captcha",
     "common:analytics",
     "site:export-and-delete",
@@ -29,7 +30,8 @@
     "supabase": "https://supabase.com/",
     "openlibrary": "https://openlibrary.org/",
     "bnf": "https://catalogue.bnf.fr/",
-    "turnstile": "https://www.cloudflare.com/products/turnstile/"
+    "turnstile": "https://www.cloudflare.com/products/turnstile/",
+    "anthropic": "https://www.anthropic.com/legal/privacy"
   },
   "sections": [
     {
@@ -124,6 +126,23 @@
       ],
       "paragraphsFr": [
         "Quand vous scannez un ISBN ou cherchez un titre, la recherche part directement de votre navigateur vers [Open Library](openlibrary) et, si besoin, vers le [catalogue de la BnF](bnf) ; les couvertures trouvées sont chargées depuis Open Library. Quand vous saisissez un titre à la main, il est aussi cherché dans le catalogue commun chez Supabase, avec ou sans compte. Chacun de ces services reçoit la recherche et votre adresse IP, comme tout site que vous visitez."
+      ]
+    },
+    {
+      "id": "reading-order",
+      "title": "Reading order",
+      "titleFr": "Ordre de lecture",
+      "paragraphs": [
+        "With an account, you can ask the app to suggest where to go on in your pile. Only when you ask, the site's server sends [Anthropic](anthropic) (Anthropic Ireland, Limited, for users in Europe), which provides the language model, the title, the author, the column, whether you are reading it and the date added of each book in every column except « Wishlist ». Your notes, ISBNs, covers and e-mail address are not sent.",
+        "Anthropic deletes what it receives through its API, and the answer it gives, within 30 days, except content flagged as breaking its usage policy, which it may keep for up to two years, and where the law requires otherwise. Its terms forbid it to train its models on this content.",
+        "The answer is kept on this device only. To limit requests, a counter per account and per day (the date and the number of requests) is kept at Supabase for 30 days, then deleted; it is also deleted with your account.",
+        "Legal basis: providing the suggestion you ask for."
+      ],
+      "paragraphsFr": [
+        "Avec un compte, vous pouvez demander à l'application par où continuer dans votre pile. Seulement quand vous le demandez, le serveur du site transmet à [Anthropic](anthropic) (Anthropic Ireland, Limited, pour les utilisateurs en Europe), qui fournit le modèle de langage, le titre, l'auteur, la colonne, l'indication de lecture en cours et la date d'ajout de chaque livre de toutes les colonnes sauf « Livres à acheter ». Vos notes, les ISBN, les couvertures et votre adresse e-mail ne sont pas transmis.",
+        "Anthropic supprime ce qu'il reçoit par son interface de programmation, et la réponse qu'il donne, dans un délai de 30 jours, sauf les contenus signalés comme contraires à sa politique d'utilisation, qu'il peut garder jusqu'à deux ans, et sauf obligation légale. Ses conditions lui interdisent d'entraîner ses modèles sur ces contenus.",
+        "La réponse est gardée sur cet appareil seulement. Pour limiter les demandes, un compteur par compte et par jour (la date et le nombre de demandes) est conservé chez Supabase pendant 30 jours, puis supprimé ; il l'est aussi avec votre compte.",
+        "Base légale : la fourniture de la suggestion que vous demandez."
       ]
     },
     {

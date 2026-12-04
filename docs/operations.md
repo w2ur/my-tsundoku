@@ -11,11 +11,14 @@ Copy `.env.example` to `.env.local` and fill it in.
 | `CRON_SECRET` | Bearer secret Vercel Cron sends to `/api/keepalive` and `/api/purge-covers`. Without it keepalive still pings (flagged unauthenticated) and purge-covers refuses to run |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only, Vercel Production only: `/api/purge-covers` deletes queued cover files through the Storage API |
 | `ANTHROPIC_API_KEY` | Server-only: the reading-order route calls Claude Sonnet 5.5 with it. Create the key inside an Anthropic workspace: an organisation-level key answers 400. Not needed to build |
-| `READING_ORDER_USER_IDS` | Server-only: comma-separated Supabase user ids allowed to use the reading-order route; unset or empty closes it to everyone |
 
 ## Database migrations
 
-Apply `supabase/migrations/*.sql` in numeric order in the Supabase SQL editor, reading each file's BEFORE APPLYING header first (008 has pre-checks).
+Apply `supabase/migrations/*.sql` in numeric order in the Supabase SQL editor, reading each file's BEFORE APPLYING header first (008 and 009 have pre-checks).
+
+First production call (2026-12-04, Stage 1): 517 books, 12,283 input and 2,373 output tokens, 18.5 s, no fallback, about $0.048 at $2 / $10 per million tokens. Effort, `max_tokens` and the 50 s timeout stay as they are: the call uses well under half the time budget.
+
+Migration `009_reading_order_usage.sql` creates the reading-order daily quota (both ceilings are constants in its `claim_reading_order_slot()`). Apply it before deploying the code that calls the function: until then the route fails closed. Its header holds the pre-check (008 applied, pg_cron available). Probe after applying, without spending a quota call, in the SQL editor: `SELECT has_function_privilege('anon','public.claim_reading_order_slot()','EXECUTE'), has_function_privilege('authenticated','public.claim_reading_order_slot()','EXECUTE');` answers `false, true`, and `SELECT jobname, schedule, active FROM cron.job WHERE jobname = 'purge-reading-order-usage';` returns one active row. These checks cannot show that the API exposes the function: the first signed-in call from the app is the end-to-end probe (a 503 there means the schema cache was not reloaded). Accepted: a claim that commits after the route's 3 s limit on the claim call is spent although the route answers 503; this is rare and costs the user one of the day's calls, never money.
 
 ## Build and tests
 
