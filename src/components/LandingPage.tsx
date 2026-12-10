@@ -76,7 +76,8 @@ export default function LandingPage({ locale, standalone = locale === "en" }: La
                   height={844}
                   alt={content.screenshotAlt}
                   loading={theme === "dark" ? "lazy" : undefined}
-                  decoding="async"
+                  fetchPriority={theme === "light" ? "high" : undefined}
+                  decoding={theme === "light" ? undefined : "async"}
                   className="mx-auto h-auto w-full max-w-[390px] rounded-lg border border-border-subtle md:max-w-none"
                 />
               </picture>

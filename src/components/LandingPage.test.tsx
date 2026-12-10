@@ -27,6 +27,16 @@ describe.each(["fr", "en"] as const)("LandingPage (%s)", (locale) => {
   // French assets keep their historical names; English ones are -en.
   const suffix = locale === "en" ? "-en" : "";
 
+  // Regression: x-live-performance-tsundoku-lcp-no-fetchpriority — the light mobile
+  // screenshot is the LCP element and was requested at Medium priority, 1.09 s late.
+  it("hints the light screenshot (LCP) as high priority, and only that one", () => {
+    const { doc } = page(locale);
+    const light = doc.querySelector(`img[src$="pile-a_acheter-light${suffix}.webp"]`);
+    const dark = doc.querySelector(`img[src$="pile-a_acheter-dark${suffix}.webp"]`);
+    expect(light?.getAttribute("fetchpriority")).toBe("high");
+    expect(dark?.hasAttribute("fetchpriority")).toBe(false);
+  });
+
   it("has one h1 and one filled CTA to /add, with the reassurance line", () => {
     const { doc } = page(locale);
     const h1s = doc.querySelectorAll("h1");
