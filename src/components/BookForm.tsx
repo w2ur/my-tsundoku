@@ -196,6 +196,8 @@ export default function BookForm({ initial, onSubmit, submitLabel, excludeBookId
               className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-cream transition-colors border-b border-border-subtle last:border-b-0"
             >
               {result.coverUrl ? (
+                // Third-party Open Library thumbnail from an arbitrary host: next/image would need a remote allow-list.
+                // eslint-disable-next-line @next/next/no-img-element
                 <img src={result.coverUrl} alt="" className="w-8 h-12 object-cover rounded flex-shrink-0" />
               ) : (
                 <div className="w-8 h-12 rounded overflow-hidden flex-shrink-0">
@@ -291,6 +293,8 @@ export default function BookForm({ initial, onSubmit, submitLabel, excludeBookId
         />
         {coverUrl ? (
           <div className="flex items-start gap-3">
+            {/* Cover can be a data: or Storage URL the user just picked: not optimizable by next/image. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={coverUrl}
               alt={t("form_coverPreviewAlt")}

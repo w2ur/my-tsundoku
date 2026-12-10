@@ -65,6 +65,8 @@ export default function CoverCrop({ src, onCrop, onCancel }: Props) {
               setCrop(pixelCrop);
             }}
           >
+            {/* The crop needs the raw <img> of a local blob/data URL; next/image cannot host it. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               ref={imgRef}
               src={src}
