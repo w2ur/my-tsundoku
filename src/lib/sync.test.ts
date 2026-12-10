@@ -69,7 +69,7 @@ import {
 /** Creates a chainable, awaitable mock mimicking the Supabase query builder. */
 function mockChain(result: Record<string, unknown> = { data: null, error: null }) {
   const chain: Record<string, unknown> = {};
-  for (const method of ["select", "eq", "gt", "upsert", "update", "range"]) {
+  for (const method of ["select", "eq", "gt", "upsert", "update", "range", "order"]) {
     (chain as Record<string, unknown>)[method] = vi.fn().mockReturnValue(chain);
   }
   chain.then = (
@@ -635,6 +635,68 @@ describe("pullRemoteChanges", () => {
     await pullRemoteChanges();
 
     expect(chain.gt).toHaveBeenCalledWith("updated_at", cursor);
+  });
+
+  // Regression: my-tsundoku-pull-unpaginated — one unordered, unranged select was
+  // capped by PostgREST max_rows, and the cursor then moved past the rows left out.
+  describe("pagination", () => {
+    const row = (i: number) => ({
+      id: `p${i}`,
+      title: "T",
+      author: "A",
+      cover_url: "",
+      stage: "tsundoku",
+      position: i,
+      is_reading: false,
+      created_at: "2023-11-14T22:13:20.000Z",
+      updated_at: "2023-11-14T22:30:00.000Z",
+      deleted_at: null,
+    });
+
+    // A chain whose awaited result is taken from a queue, one entry per page.
+    function pagedChain(results: Array<Record<string, unknown>>) {
+      const chain = mockChain();
+      const queue = [...results];
+      chain.then = (resolve: (v: unknown) => void, reject?: (e: unknown) => void) =>
+        Promise.resolve(queue.shift() ?? { data: [], error: null }).then(resolve, reject);
+      return chain;
+    }
+
+    it("orders by updated_at then id and fetches every page until a short one", async () => {
+      mockSupabase.auth.getSession.mockResolvedValueOnce(mockSession());
+      const full = Array.from({ length: 1000 }, (_, i) => row(i));
+      const chain = pagedChain([
+        { data: full, error: null },
+        { data: [row(1000)], error: null },
+      ]);
+      mockSupabase.from.mockReturnValue(chain);
+      mockDb.books.get.mockResolvedValue(undefined);
+
+      await pullRemoteChanges();
+
+      expect(chain.order).toHaveBeenCalledWith("updated_at");
+      expect(chain.order).toHaveBeenCalledWith("id");
+      expect(chain.range).toHaveBeenNthCalledWith(1, 0, 999);
+      expect(chain.range).toHaveBeenNthCalledWith(2, 1000, 1999);
+      expect(mockDb.books.put).toHaveBeenCalledTimes(1001);
+      expect(storage["tsundoku_last_synced_u1"]).toBeDefined();
+    });
+
+    it("applies nothing and keeps the cursor when a later page fails", async () => {
+      mockSupabase.auth.getSession.mockResolvedValueOnce(mockSession());
+      const full = Array.from({ length: 1000 }, (_, i) => row(i));
+      const chain = pagedChain([
+        { data: full, error: null },
+        { data: null, error: { message: "boom" } },
+      ]);
+      mockSupabase.from.mockReturnValue(chain);
+      mockDb.books.get.mockResolvedValue(undefined);
+
+      await pullRemoteChanges();
+
+      expect(mockDb.books.put).not.toHaveBeenCalled();
+      expect(storage["tsundoku_last_synced_u1"]).toBeUndefined();
+    });
   });
 
   it("inserts new remote books into local db", async () => {

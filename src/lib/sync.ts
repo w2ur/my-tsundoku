@@ -532,19 +532,30 @@ export async function pullRemoteChanges(): Promise<void> {
     const userId = session.user.id;
     const localCursor = getLocalSyncCursor(userId);
 
-    // Build query — on first pull (no local cursor), fetch ALL books
-    let query = supabase
-      .from("books")
-      .select("*")
-      .eq("user_id", userId);
+    // On first pull (no local cursor) fetch ALL books. PostgREST caps rows per
+    // request, so page through a stable order (updated_at, id) and gather every
+    // page before merging or moving the cursor: a failed page aborts the pull
+    // with nothing applied, instead of advancing the cursor past unread rows.
+    const remoteRows: Array<Record<string, unknown>> = [];
+    for (let page = 0; ; page++) {
+      let query = supabase
+        .from("books")
+        .select("*")
+        .eq("user_id", userId);
 
-    if (localCursor) {
-      query = query.gt("updated_at", localCursor);
+      if (localCursor) {
+        query = query.gt("updated_at", localCursor);
+      }
+
+      const { data, error } = await query
+        .order("updated_at")
+        .order("id")
+        .range(page * REMOTE_PAGE_SIZE, (page + 1) * REMOTE_PAGE_SIZE - 1);
+
+      if (error || !data) return;
+      remoteRows.push(...data);
+      if (data.length < REMOTE_PAGE_SIZE) break;
     }
-
-    const { data: remoteRows, error } = await query;
-
-    if (error || !remoteRows) return;
 
     let allSucceeded = true;
 
@@ -601,6 +612,7 @@ export async function fullSync(): Promise<void> {
 // ---- Reconcile (repair books that never reached the cloud) ----
 
 // PostgREST caps rows per request; page through rather than trust one response.
+// Shared by the pull and the reconcile pager.
 const REMOTE_PAGE_SIZE = 1000;
 
 /**
@@ -632,6 +644,7 @@ export async function reconcileLocalBooks(): Promise<{ queued: number }> {
       .from("books")
       .select("id,updated_at,deleted_at")
       .eq("user_id", userId)
+      .order("id")
       .range(page * REMOTE_PAGE_SIZE, (page + 1) * REMOTE_PAGE_SIZE - 1);
 
     // A partial remote picture would re-upload books that already exist. Upsert

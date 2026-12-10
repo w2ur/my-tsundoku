@@ -42,7 +42,7 @@ vi.mock("uuid", () => ({
   v4: () => "mock-uuid-1234",
 }));
 
-import { addBook, getBook, updateBook, deleteBook, getAllBooks, importBooks, computeReorder, moveBookToPosition, ensurePositions, markAsReading, unmarkReading } from "./books";
+import { addBook, updateBook, deleteBook, getAllBooks, importBooks, computeReorder, moveBookToPosition, ensurePositions, markAsReading, unmarkReading } from "./books";
 import type { Book } from "./types";
 
 function makeBook(overrides: Partial<Book> & { id: string; stage: Book["stage"]; position: number }): Book {

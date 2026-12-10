@@ -61,7 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       subscription.unsubscribe();
       syncCleanupRef.current?.();
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   async function initSync(currentUser: User) {
     if (!supabase || !db) return;

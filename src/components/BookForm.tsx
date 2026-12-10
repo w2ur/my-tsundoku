@@ -196,6 +196,9 @@ export default function BookForm({ initial, onSubmit, submitLabel, excludeBookId
               className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-cream transition-colors border-b border-border-subtle last:border-b-0"
             >
               {result.coverUrl ? (
+                // Open Library search thumbnail (covers.openlibrary.org, already allowlisted in next.config.ts),
+                // kept a raw <img> so a transient 32 px result row does not go through /_next/image.
+                // eslint-disable-next-line @next/next/no-img-element
                 <img src={result.coverUrl} alt="" className="w-8 h-12 object-cover rounded flex-shrink-0" />
               ) : (
                 <div className="w-8 h-12 rounded overflow-hidden flex-shrink-0">
@@ -291,6 +294,9 @@ export default function BookForm({ initial, onSubmit, submitLabel, excludeBookId
         />
         {coverUrl ? (
           <div className="flex items-start gap-3">
+            {/* The preview shows whatever the user typed (any host, outside the next/image allowlist), */}
+            {/* a picked search cover, or the data:/Storage URL of a cropped upload. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={coverUrl}
               alt={t("form_coverPreviewAlt")}
