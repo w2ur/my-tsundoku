@@ -149,6 +149,13 @@ describe("composeNotice", () => {
     }
   });
 
+  // Regression: privacy-pending-rule (fix(privacy): hide every 'pending…' section, case-insensitive) — four renderers disagreed on what 'pending' means
+  it("hides every status starting with the word pending, case-insensitively", () => {
+    const at = (status?: string) => isPending({ id: "x", title: "X", titleFr: "X", paragraphs: [], paragraphsFr: [], status } as never);
+    for (const s of ["pending", "pending — reason", "Pending — reason"]) expect(at(s), s).toBe(true);
+    for (const s of ["pendingx", "published", undefined]) expect(at(s), String(s)).toBe(false);
+  });
+
   it("renders a section once its pending status is lifted", () => {
     const sources: PrivacySources = {
       ...PRIVACY_SOURCES,

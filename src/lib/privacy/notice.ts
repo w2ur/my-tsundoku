@@ -103,7 +103,7 @@ export function parseInline(text: string, links: Record<string, string>): Segmen
 }
 
 export function isPending(section: PrivacySection): boolean {
-  return typeof section.status === "string" && /^pending\b/.test(section.status);
+  return typeof section.status === "string" && /^pending\b/i.test(section.status);
 }
 
 /** Looks up one compose entry ("block:id"); throws when it does not resolve. */
