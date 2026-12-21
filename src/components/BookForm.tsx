@@ -81,18 +81,24 @@ export default function BookForm({ initial, onSubmit, submitLabel, excludeBookId
     setSearchLoading(true);
     setHasSearched(true);
 
-    const [olResults, communityRaw] = await Promise.all([
-      searchBooks(title, author),
-      searchCommunityBooks(title),
-    ]);
+    try {
+      // One unreachable source must not cost the other one its results.
+      const [olResults, communityRaw] = await Promise.all([
+        searchBooks(title, author).catch(() => null),
+        searchCommunityBooks(title).catch((): CommunityBook[] => []),
+      ]);
 
-    const { ol, community } = deduplicateResults(olResults, communityRaw);
-    setSearchResults(ol);
-    setCommunityResults(community);
-    // Read the library once per search rather than once per rendered row.
-    const owned = await getAllBooks();
-    setLibrary(excludeBookId ? owned.filter((b) => b.id !== excludeBookId) : owned);
-    setSearchLoading(false);
+      const { ol, community } = deduplicateResults(olResults ?? [], communityRaw);
+      setSearchResults(ol);
+      setCommunityResults(community);
+      // "No results on Open Library" would be false when it never answered.
+      if (olResults === null) setHasSearched(false);
+      // Read the library once per search rather than once per rendered row.
+      const owned = await getAllBooks();
+      setLibrary(excludeBookId ? owned.filter((b) => b.id !== excludeBookId) : owned);
+    } finally {
+      setSearchLoading(false);
+    }
   }
 
   function isAlreadyOwned(result: { isbn?: string | null; title: string; author: string }): boolean {

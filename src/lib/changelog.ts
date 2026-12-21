@@ -8,6 +8,14 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: "2.11.2",
+    date: "2026-12-22",
+    changes: {
+      fr: ["La recherche de livre ne reste plus bloquée quand Open Library est injoignable"],
+      en: ["Book search no longer stays stuck when Open Library cannot be reached"],
+    },
+  },
+  {
     version: "2.11.1",
     date: "2026-12-22",
     changes: {

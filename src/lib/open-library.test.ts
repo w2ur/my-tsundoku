@@ -63,4 +63,21 @@ describe("searchBooks", () => {
     const calledUrl = mockFetch.mock.calls[0][0] as string;
     expect(calledUrl).toContain("limit=5");
   });
+
+  // Regression: 2026-12-22 — the title search had no timeout, so a hanging Open
+  // Library kept the search button waiting as long as the browser did.
+  it("gives up after a timeout", async () => {
+    const signal = new AbortController().signal;
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(signal);
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ docs: [] }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    await searchBooks("test");
+
+    expect(timeout).toHaveBeenCalledWith(8000);
+    expect(mockFetch.mock.calls[0][1]?.signal).toBe(signal);
+  });
 });

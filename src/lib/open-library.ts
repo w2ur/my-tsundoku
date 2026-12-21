@@ -22,7 +22,7 @@ export async function searchBooks(
   if (!query || query.length < 2) return [];
   const fullQuery = author ? `${query} ${author}` : query;
   const url = `https://openlibrary.org/search.json?q=${encodeURIComponent(fullQuery)}&limit=${limit}&fields=title,author_name,cover_i,isbn,key`;
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
   if (!res.ok) return [];
   const data = await res.json();
   return (data.docs as OLSearchDoc[])
