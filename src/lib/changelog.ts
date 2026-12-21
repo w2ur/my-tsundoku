@@ -8,6 +8,14 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: "2.11.1",
+    date: "2026-12-22",
+    changes: {
+      fr: ["Effacer les notes ou le lien boutique d'un livre est désormais bien enregistré"],
+      en: ["Erasing a book's notes or store link is now saved"],
+    },
+  },
+  {
     version: "2.11.0",
     date: "2026-12-04",
     changes: {

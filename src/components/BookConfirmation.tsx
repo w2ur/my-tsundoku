@@ -150,8 +150,9 @@ export default function BookConfirmation({
         <button
           onClick={() =>
             onConfirm({
-              ...(notes.trim() && { notes: notes.trim() }),
-              ...(storeUrl.trim() && { storeUrl: storeUrl.trim() }),
+              // Sent even when empty, to override what the caller's form held.
+              notes: notes.trim(),
+              storeUrl: storeUrl.trim(),
               ...(useGenerated && coverUrl ? { coverUrl: "" } : {}),
             })
           }

@@ -133,8 +133,10 @@ export default function BookForm({ initial, onSubmit, submitLabel, excludeBookId
       title: title.trim(),
       author: author.trim(),
       coverUrl,
-      ...(notes.trim() && { notes: notes.trim() }),
-      ...(storeUrl.trim() && { storeUrl: storeUrl.trim() }),
+      // Sent even when empty: updateBook merges over the stored book, so a
+      // missing key would keep the value the user just erased.
+      notes: notes.trim(),
+      storeUrl: storeUrl.trim(),
       ...(isbn?.trim() && { isbn: isbn.trim() }),
       ...(olWorkId && { olWorkId }),
     });
