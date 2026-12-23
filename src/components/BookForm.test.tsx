@@ -63,8 +63,10 @@ describe("BookForm clearing a field of an existing book", () => {
     await userEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
 
     await waitFor(async () => expect((await db.books.get(book.id))?.[field]).toBe(""));
-    // The cloud is pushed the same cleared value.
-    expect(enqueueUpsert).toHaveBeenLastCalledWith(expect.objectContaining({ [field]: "" }));
+    // The cloud is pushed the same cleared value, a moment after the local write.
+    await waitFor(() =>
+      expect(enqueueUpsert).toHaveBeenLastCalledWith(expect.objectContaining({ [field]: "" })),
+    );
   });
 });
 
