@@ -279,7 +279,15 @@ async function runFlush(): Promise<FlushResult> {
   return { flushed, failed };
 }
 
-type RestoredRow = { id: string; updated_at: string };
+/** Same book, apart from its position and its dates. An empty field is an absent one. */
+function sameContent(one: Partial<Book>, other: Partial<Book>): boolean {
+  const content = (book: Partial<Book>) =>
+    JSON.stringify(
+      mapBookToSupabase({ ...(book as Book), position: 0, createdAt: 1, updatedAt: 1, deletedAt: undefined }, ""),
+      (_key, value) => (value === "" ? null : value),
+    );
+  return content(one) === content(other);
+}
 
 /**
  * Gives restored books the date the cloud kept for them.
@@ -290,15 +298,21 @@ type RestoredRow = { id: string; updated_at: string };
  * it, and the next pull overwrites it. That includes changes queued while the
  * restore was being sent, hence the queue. Done before the restore leaves the queue,
  * so that a pull under way still leaves these books alone.
+ *
+ * Only when the cloud kept what was sent. A restore sent again after a lost answer is
+ * refused, and the row that comes back may be a newer edit from another device: its
+ * date on the old content would let this device overwrite it. The next pull brings it.
  */
-async function adoptRestoreDates(groups: QueueGroup[], rows: RestoredRow[]): Promise<void> {
-  const kept = new Map(rows.map((row) => [row.id, Date.parse(row.updated_at)]));
+async function adoptRestoreDates(groups: QueueGroup[], rows: Array<Record<string, unknown>>): Promise<void> {
+  const kept = new Map(rows.map((row) => [row.id, mapSupabaseToBook(row)]));
   await db.transaction("rw", db.books, db.sync_queue, async () => {
     const queue = await db.sync_queue.toArray();
     for (const { bookId, latest, ids, restoredAt } of groups) {
       const sentDate = latest.payload.updatedAt;
-      const keptDate = kept.get(bookId);
-      if (!restoredAt || keptDate === undefined || sentDate === undefined || keptDate <= sentDate) continue;
+      const keptBook = kept.get(bookId);
+      if (!restoredAt || !keptBook || sentDate === undefined || !sameContent(keptBook, latest.payload)) continue;
+      const keptDate = keptBook.updatedAt;
+      if (keptDate <= sentDate) continue;
       // The copy that was sent takes the date; an edit made since stays after it.
       const redate = (date: number) => (date === sentDate ? keptDate : Math.max(date, keptDate + 1));
 
@@ -424,11 +438,11 @@ async function flushPass(): Promise<FlushResult> {
     try {
       const request = client.from("books").upsert(batch.map((item) => item.row));
       const restoring = groups.some((group) => group.restoredAt);
-      const res: Response = await (restoring ? request.select("id,updated_at") : request);
+      const res: Response = await (restoring ? request.select("*") : request);
       const outcome = outcomeOf(res, groups);
 
       if (outcome === "ok") {
-        if (restoring) await adoptRestoreDates(groups, (res.data ?? []) as RestoredRow[]);
+        if (restoring) await adoptRestoreDates(groups, (res.data ?? []) as Array<Record<string, unknown>>);
         await settle(groups);
       } else if (outcome === "retry") {
         failed += batch.length;
@@ -555,12 +569,6 @@ let pulling = false;
 
 /** A queued deletion or restore outranks any copy the cloud returns. */
 const isDecidedHere = (group: QueueGroup) => group.latest.operation === "delete" || !!group.restoredAt;
-
-/** Same book, apart from its position. */
-function sameContent(one: Book, other: Book): boolean {
-  const content = (book: Book) => JSON.stringify(mapBookToSupabase({ ...book, position: 0 }, ""));
-  return content(one) === content(other);
-}
 
 export async function pullRemoteChanges(): Promise<void> {
   if (!supabase || !db || pulling) return;
