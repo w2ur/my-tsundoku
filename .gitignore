@@ -36,6 +36,7 @@ Thumbs.db
 *.dump
 *.sql
 !supabase/migrations/*.sql
+!supabase/rollbacks/*.sql
 
 # plan files
 docs/plans/

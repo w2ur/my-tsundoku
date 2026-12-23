@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 
@@ -7,6 +7,12 @@ import { PGlite } from "@electric-sql/pglite";
 
 const dir = join(process.cwd(), "supabase/migrations");
 export const migration = (file: string) => readFileSync(join(dir, file), "utf8");
+export const rollback = (file: string) => readFileSync(join(dir, "../rollbacks", file), "utf8");
+/** Every migration file numbered `last` ("009") or lower, in the order they are applied. */
+export const migrationsUpTo = (last: string) =>
+  readdirSync(dir)
+    .filter((file) => file.endsWith(".sql") && file.slice(0, 3) <= last)
+    .sort();
 
 // pg_cron is a Supabase extension PGlite does not ship; the schedules are the only
 // thing in 007 and 009 that need it, and the purges themselves are tested directly.

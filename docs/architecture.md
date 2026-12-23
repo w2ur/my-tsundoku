@@ -37,6 +37,7 @@ src/
 ├── hooks/         # Custom React hooks (useBooks, useBook and useBooksByStage in useBooks.ts; useIsMobile)
 └── lib/           # Business logic, types, DB, constants
 supabase/migrations/  # SQL migrations, applied by hand (see operations.md)
+supabase/rollbacks/   # How to undo one, never applied in sequence
 ```
 
 ## Landing page
