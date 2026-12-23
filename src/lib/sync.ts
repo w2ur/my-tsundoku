@@ -279,6 +279,39 @@ async function runFlush(): Promise<FlushResult> {
   return { flushed, failed };
 }
 
+type RestoredRow = { id: string; updated_at: string };
+
+/**
+ * Gives restored books the date the cloud kept for them.
+ *
+ * The cloud dates a restore after the copy it replaces, so later than the file does.
+ * Until the device knows that date, the cloud takes whatever comes next from it (a
+ * renumbered neighbour, a note written on a slow clock) for an older copy, refuses
+ * it, and the next pull overwrites it. That includes changes queued while the
+ * restore was being sent, hence the queue. Done before the restore leaves the queue,
+ * so that a pull under way still leaves these books alone.
+ */
+async function adoptRestoreDates(groups: QueueGroup[], rows: RestoredRow[]): Promise<void> {
+  const kept = new Map(rows.map((row) => [row.id, Date.parse(row.updated_at)]));
+  await db.transaction("rw", db.books, db.sync_queue, async () => {
+    const queue = await db.sync_queue.toArray();
+    for (const { bookId, latest, ids, restoredAt } of groups) {
+      const sentDate = latest.payload.updatedAt;
+      const keptDate = kept.get(bookId);
+      if (!restoredAt || keptDate === undefined || sentDate === undefined || keptDate <= sentDate) continue;
+      // The copy that was sent takes the date; an edit made since stays after it.
+      const redate = (date: number) => (date === sentDate ? keptDate : Math.max(date, keptDate + 1));
+
+      const book = await db.books.get(bookId);
+      if (book) await db.books.update(bookId, { updatedAt: redate(book.updatedAt) });
+      for (const { id, bookId: queuedId, payload } of queue) {
+        if (queuedId !== bookId || id === undefined || ids.includes(id) || payload.updatedAt === undefined) continue;
+        await db.sync_queue.update(id, { payload: { ...payload, updatedAt: redate(payload.updatedAt) } });
+      }
+    }
+  });
+}
+
 async function flushPass(): Promise<FlushResult> {
   if (!supabase || !db) return { flushed: 0, failed: 0 };
 
@@ -333,7 +366,7 @@ async function flushPass(): Promise<FlushResult> {
     failed += groups.length;
   };
 
-  type Response = { error: { message?: string } | null; status: number };
+  type Response = { error: { message?: string } | null; status: number; data?: unknown };
 
   const outcomeOf = (res: Response, groups: QueueGroup[]): "ok" | "refused" | "retry" => {
     if (!res.error) return "ok";
@@ -389,10 +422,13 @@ async function flushPass(): Promise<FlushResult> {
   const pushUpserts = async (batch: PendingUpsert[]): Promise<void> => {
     const groups = batch.map((item) => item.group);
     try {
-      const res: Response = await client.from("books").upsert(batch.map((item) => item.row));
+      const request = client.from("books").upsert(batch.map((item) => item.row));
+      const restoring = groups.some((group) => group.restoredAt);
+      const res: Response = await (restoring ? request.select("id,updated_at") : request);
       const outcome = outcomeOf(res, groups);
 
       if (outcome === "ok") {
+        if (restoring) await adoptRestoreDates(groups, (res.data ?? []) as RestoredRow[]);
         await settle(groups);
       } else if (outcome === "retry") {
         failed += batch.length;

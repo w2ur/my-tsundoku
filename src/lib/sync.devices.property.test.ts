@@ -78,9 +78,10 @@ async function play(cloud: Cloud, { clocks, gestures }: Game) {
         await device.sync();
       }
     }
-    // One known gap: a note written on a clock running ahead, after the book was
-    // deleted elsewhere, stays on that device alone if the book is then restored,
-    // until its next edit or a forced resync.
+    // One known gap, on clocks that are right too: a note written after the book was
+    // deleted elsewhere is refused, and if the book is then restored, that device
+    // alone keeps the note, until its next edit or a forced resync. The restore is
+    // dated just after the deletion, so before the note.
     await check("after ordinary syncs", (id) => deleted.has(id) && restored.has(id));
     for (const device of [...devices, ...devices]) await device.resync();
     await check("after forced resyncs");

@@ -3,7 +3,7 @@ import Dexie from "dexie";
 import { IDBFactory } from "fake-indexeddb";
 import type { PGlite } from "@electric-sql/pglite";
 import { vi } from "vitest";
-import { createHarness, migration, migrationsUpTo, withoutCron } from "../../supabase/migrations/pglite-harness";
+import { createHarness, migration, migrationsUpTo, withMicroseconds, withoutCron } from "../../supabase/migrations/pglite-harness";
 import type { Book } from "./types";
 
 // Several devices and one cloud, for the sync suites: the real books.ts and sync.ts,
@@ -26,8 +26,11 @@ export interface CloudRow extends Row {
 
 export async function createCloud({ schema = "010", then = "" }: { schema?: string; then?: string } = {}) {
   const { db: pg, as }: { db: PGlite; as: Awaited<ReturnType<typeof createHarness>>["as"] } = await createHarness();
-  for (const file of migrationsUpTo(schema)) await pg.exec(withoutCron(migration(file)));
-  if (then) await pg.exec(then);
+  for (const file of migrationsUpTo(schema)) {
+    const text = withoutCron(migration(file));
+    await pg.exec(file.startsWith("010") ? withMicroseconds(text) : text);
+  }
+  if (then) await pg.exec(withMicroseconds(then));
   await pg.query("INSERT INTO auth.users (id, email) VALUES ($1, 'reader@example.test')", [UID]);
 
   let now = START;
@@ -35,6 +38,7 @@ export async function createCloud({ schema = "010", then = "" }: { schema?: stri
   let offline = false;
   let currentStore = new Map<string, string>();
   const refusals: string[] = [];
+  let downloaded = 0;
   let afterAnswer: ((request: string) => Promise<void>) | null = null;
 
   const onDeviceTime = () => vi.setSystemTime(now + skew);
@@ -66,6 +70,7 @@ export async function createCloud({ schema = "010", then = "" }: { schema?: stri
     let page = "";
     let request = "select";
     let write: ((where: string) => Promise<Row[]>) | null = null;
+    let returning = "";
     const param = (value: unknown) => `$${params.push(value)}`;
 
     async function send(): Promise<Answer> {
@@ -76,6 +81,7 @@ export async function createCloud({ schema = "010", then = "" }: { schema?: stri
         const rows = write
           ? await write(where)
           : await sql(`SELECT ${columns} FROM ${table}${where}${sorted}${page}`, params);
+        if (table === "books" && !write) downloaded += rows.length;
         // PostgREST answers in JSON: dates are strings.
         return { data: JSON.parse(JSON.stringify(rows)), error: null, status: 200 };
       } catch (err) {
@@ -86,7 +92,7 @@ export async function createCloud({ schema = "010", then = "" }: { schema?: stri
     }
 
     const query = {
-      select: (names = "*") => ((columns = names), query),
+      select: (names = "*") => ((columns = names), (returning = ` RETURNING ${names}`), query),
       eq: (name: string, value: unknown) => (filters.push(`${quoted(name)} = ${param(value)}`), query),
       gt: (name: string, value: unknown) => (filters.push(`${quoted(name)} > ${param(value)}`), query),
       order: (name: string) => (order.push(quoted(name)), query),
@@ -108,7 +114,7 @@ export async function createCloud({ schema = "010", then = "" }: { schema?: stri
         write = () =>
           sql(
             `INSERT INTO ${table} (${names}) SELECT ${names} FROM json_populate_recordset(null::${table}, $1)
-             ON CONFLICT (${key}) DO UPDATE SET ${names.map((name) => `${name} = EXCLUDED.${name}`)}`,
+             ON CONFLICT (${key}) DO UPDATE SET ${names.map((name) => `${name} = EXCLUDED.${name}`)}${returning}`,
             [JSON.stringify(batch)],
           );
         return query;
@@ -190,6 +196,12 @@ export async function createCloud({ schema = "010", then = "" }: { schema?: stri
     row,
     /** Errors Postgres answered: a refusal by migration 010 is silent and not one. */
     refusals,
+    /** Runs `gesture` and says how many book rows the cloud sent back meanwhile. */
+    async rowsDownloaded(gesture: () => Promise<unknown>) {
+      const before = downloaded;
+      await gesture();
+      return downloaded - before;
+    },
     /** Alive, as opposed to deleted or never received. */
     has: async (id: string) => (await row(id))?.deleted_at === null,
     wait: (minutes: number) => {
@@ -198,6 +210,15 @@ export async function createCloud({ schema = "010", then = "" }: { schema?: stri
     /** Runs between the answer of the server and the code that asked for it. */
     set afterAnswer(hook: typeof afterAnswer) {
       afterAnswer = hook;
+    },
+    /** A write that started `seconds` ago and is only visible now. */
+    async landLate(id: string, notes: string, seconds: number) {
+      await pg.exec("ALTER TABLE books DISABLE TRIGGER USER");
+      await pg.query(
+        "UPDATE books SET notes = $1, updated_at = updated_at + interval '1 minute', synced_at = $2 WHERE id = $3",
+        [notes, new Date(now - seconds * 1000).toISOString(), id],
+      );
+      await pg.exec("ALTER TABLE books ENABLE TRIGGER USER");
     },
     async purge() {
       vi.setSystemTime(now);
@@ -211,6 +232,7 @@ export async function createCloud({ schema = "010", then = "" }: { schema?: stri
         setItem: (key: string, value: string) => void currentStore.set(key, value),
         removeItem: (key: string) => void currentStore.delete(key),
       });
+      vi.spyOn(performance, "now").mockImplementation(() => now);
       vi.spyOn(console, "error").mockImplementation(() => {});
       now = START;
       afterAnswer = null;
