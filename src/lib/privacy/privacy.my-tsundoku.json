@@ -1,7 +1,7 @@
 {
   "block": "site",
   "site": "www.my-tsundoku.app",
-  "updated": "2026-12-04",
+  "updated": "2026-12-23",
   "status": "draft — owner approval required",
   "routes": {
     "fr": "/confidentialite",
@@ -62,12 +62,12 @@
       "titleFr": "Si vous activez la synchronisation",
       "paragraphs": [
         "To find the same library on several devices, you sign in with your e-mail address: a one-time code is sent to it, with no password. Your library is then copied to [Supabase](supabase), which provides the database, the sign-in and the image storage, in its West EU region, in Ireland.",
-        "What is sent: your e-mail address; for each book, the title, the author, the ISBN, its Open Library identifier if it has one, the column it sits in and its place there, whether you are reading it, your notes, the shop link if you entered one, the cover address, and the dates it was added, changed and deleted; and the cover photos you take. Your session is kept in your browser's local storage.",
+        "What is sent: your e-mail address; for each book, the title, the author, the ISBN, its Open Library identifier if it has one, the column it sits in and its place there, whether you are reading it, your notes, the shop link if you entered one, the cover address, and the dates it was added, changed and deleted, and, if you restored it from a backup, the date of that restore; and the cover photos you take. Your session is kept in your browser's local storage.",
         "Legal basis: providing the sync you asked for by signing in."
       ],
       "paragraphsFr": [
         "Pour retrouver la même bibliothèque sur plusieurs appareils, vous vous connectez avec votre adresse e-mail : un code à usage unique vous y est envoyé, sans mot de passe. Votre bibliothèque est alors copiée chez [Supabase](supabase), qui fournit la base de données, la connexion et le stockage des images, dans sa région Europe de l'Ouest, en Irlande.",
-        "Ce qui est envoyé : votre adresse e-mail ; pour chaque livre, le titre, l'auteur, l'ISBN, son identifiant Open Library s'il en a un, la colonne où il se trouve et sa place dans cette colonne, s'il est en cours de lecture, vos notes, le lien vers une boutique si vous en avez saisi un, l'adresse de la couverture, et ses dates d'ajout, de modification et de suppression ; et les photos de couverture que vous prenez. Votre session est gardée dans le stockage local de votre navigateur.",
+        "Ce qui est envoyé : votre adresse e-mail ; pour chaque livre, le titre, l'auteur, l'ISBN, son identifiant Open Library s'il en a un, la colonne où il se trouve et sa place dans cette colonne, s'il est en cours de lecture, vos notes, le lien vers une boutique si vous en avez saisi un, l'adresse de la couverture, et ses dates d'ajout, de modification et de suppression, ainsi que, si vous l'avez rétabli depuis une sauvegarde, la date de cette restauration ; et les photos de couverture que vous prenez. Votre session est gardée dans le stockage local de votre navigateur.",
         "Base légale : la fourniture de la synchronisation que vous demandez en vous connectant."
       ]
     },
