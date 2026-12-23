@@ -8,6 +8,14 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: "2.11.4",
+    date: "2026-12-23",
+    changes: {
+      fr: ["La connexion à un compte se fait uniquement avec le code reçu par e-mail"],
+      en: ["Signing in to an account works only with the code sent by e-mail"],
+    },
+  },
+  {
     version: "2.11.3",
     date: "2026-12-23",
     changes: {
