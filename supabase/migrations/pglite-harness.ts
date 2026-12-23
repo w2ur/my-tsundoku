@@ -19,6 +19,10 @@ export const migrationsUpTo = (last: string) =>
 export const withoutCron = (sql: string) =>
   sql.replace(/CREATE EXTENSION IF NOT EXISTS pg_cron;/g, "").replace(/SELECT cron\.schedule\([\s\S]*?\);\n/g, "");
 
+/** The clock of PGlite stops at the millisecond, a real server's at the microsecond. */
+export const withMicroseconds = (sql: string) =>
+  sql.replaceAll("now()", "(now() + interval '456 microseconds')");
+
 export const SUPABASE_STANDINS = `
   CREATE ROLE anon NOLOGIN;
   CREATE ROLE authenticated NOLOGIN;

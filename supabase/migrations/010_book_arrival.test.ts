@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
-import { createHarness, migration, migrationsUpTo, rollback, withoutCron } from "./pglite-harness";
+import { createHarness, migration, migrationsUpTo, rollback, withMicroseconds, withoutCron } from "./pglite-harness";
 
 // Migration 010 on PGlite behind the shared Supabase stand-ins. Every write refused
 // because of 010 is first shown to go through on 001-009, so a green run is not a
@@ -103,7 +103,7 @@ describe("010_book_arrival.sql", () => {
   let h: Harness;
   beforeAll(async () => {
     h = await schemaWithout010();
-    await h.db.exec(MIGRATION);
+    await h.db.exec(withMicroseconds(MIGRATION));
   }, 60_000);
   afterAll(() => h.db.close());
   afterEach(() => h.db.exec("DELETE FROM books"));
@@ -199,10 +199,15 @@ describe("010_book_arrival.sql", () => {
       expect(x.updated_at).toEqual(x.deleted_at);
     });
 
-    it("is never earlier than the copy it deletes", async () => {
+    // A deletion dated ahead with its copy would escape the 30-day purge.
+    it("even over a copy dated ahead, whose edit date alone is kept", async () => {
       await push(h, A, { id: "x", updated_at: FAR_FUTURE });
       await remove(h, A, "x");
-      expect((await row(h.db, "x")).deleted_at?.toISOString()).toBe(FAR_FUTURE);
+      const x = await row(h.db, "x");
+      expect(x.deleted_at?.getUTCFullYear()).toBeLessThan(2099);
+      expect(x.updated_at.toISOString()).toBe(FAR_FUTURE);
+      await h.db.exec("SELECT purge_soft_deleted_books(-1)");
+      expect((await row(h.db, "x")).title).toBe("");
     });
   });
 
@@ -219,6 +224,38 @@ describe("010_book_arrival.sql", () => {
       expect((await row(h.db, "x")).position).toBe(4);
       await push(h, A, { id: "x", notes: "later", updated_at: "2026-06-01T12:00:00.001Z" });
       expect((await row(h.db, "x")).notes).toBe("later");
+    });
+  });
+
+  // A browser's dates stop at the millisecond: a finer one could never be matched.
+  describe("precision of the dates a client gets back", () => {
+    const micros = async () =>
+      (
+        await h.db.query<{ n: number }>(
+          "SELECT (extract(microseconds FROM updated_at)::int % 1000 + coalesce(extract(microseconds FROM deleted_at)::int % 1000, 0)) AS n FROM books WHERE id = 'x'",
+        )
+      ).rows[0].n;
+
+    it("is the millisecond for a deletion and for a restore", async () => {
+      await push(h, A, { id: "x" });
+      await remove(h, A, "x");
+      expect(await micros()).toBe(0);
+      await push(h, A, { id: "x", restored_at: "2026-07-01T00:00:00Z" });
+      expect(await micros()).toBe(0);
+      // Control: this server does count microseconds.
+      const { rows } = await h.db.query("SELECT 1 FROM books WHERE synced_at <> date_trunc('milliseconds', synced_at)");
+      expect(rows).toHaveLength(1);
+    });
+
+    it("does not have a copy refused for microseconds it cannot carry", async () => {
+      await push(h, A, { id: "x" });
+      await h.db.exec("UPDATE books SET updated_at = '2026-06-01T12:00:00.000456Z' WHERE id = 'x'");
+      await push(h, A, { id: "x", position: 3 });
+      expect((await row(h.db, "x")).position).toBe(3);
+      await h.db.exec("UPDATE books SET updated_at = '2026-06-01T12:00:00.000456Z' WHERE id = 'x'");
+      await push(h, A, { id: "x", updated_at: BEFORE_EDIT, restored_at: "2026-07-02T00:00:00Z" });
+      expect(await micros()).toBe(0);
+      expect((await row(h.db, "x")).updated_at.toISOString()).toBe("2026-06-01T12:00:00.001Z");
     });
   });
 
