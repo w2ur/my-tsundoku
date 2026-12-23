@@ -33,6 +33,7 @@ const { mockDb, mockSupabase } = vi.hoisted(() => {
       put: vi.fn().mockResolvedValue(undefined),
       delete: vi.fn().mockResolvedValue(undefined),
       toArray: vi.fn().mockResolvedValue([]),
+      toCollection: () => ({ primaryKeys: async () => [] as string[] }),
     },
   },
   mockSupabase: {
@@ -57,7 +58,6 @@ import {
   flushQueue,
   pullRemoteChanges,
   startSyncListeners,
-  reconcileLegacyTombstones,
   isPermanentSyncError,
   reconcileLocalBooks,
   refreshSyncStatus,
@@ -612,6 +612,9 @@ describe("pullRemoteChanges", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // A deletion is applied without reading the local copy, so a one-off value set
+    // by a test can be left over for the next one.
+    mockDb.books.get.mockReset().mockResolvedValue(undefined);
     // Mock localStorage (jsdom may not support .clear())
     for (const key of Object.keys(storage)) delete storage[key];
     vi.stubGlobal("localStorage", {
@@ -643,7 +646,7 @@ describe("pullRemoteChanges", () => {
 
   it("subsequent pull: uses cursor for incremental fetch", async () => {
     const cursor = "2023-11-14T22:30:00.000Z";
-    storage["tsundoku_last_synced_u1"] = cursor;
+    storage["tsundoku_arrival_u1"] = cursor;
 
     mockSupabase.auth.getSession.mockResolvedValueOnce(mockSession());
     const chain = mockChain({ data: [], error: null });
@@ -651,7 +654,7 @@ describe("pullRemoteChanges", () => {
 
     await pullRemoteChanges();
 
-    expect(chain.gt).toHaveBeenCalledWith("updated_at", cursor);
+    expect(chain.gt).toHaveBeenCalledWith("synced_at", cursor);
   });
 
   // Regression: my-tsundoku-pull-unpaginated — one unordered, unranged select was
@@ -667,6 +670,7 @@ describe("pullRemoteChanges", () => {
       is_reading: false,
       created_at: "2023-11-14T22:13:20.000Z",
       updated_at: "2023-11-14T22:30:00.000Z",
+      synced_at: "2023-11-14T22:30:00.000Z",
       deleted_at: null,
     });
 
@@ -679,7 +683,9 @@ describe("pullRemoteChanges", () => {
       return chain;
     }
 
-    it("orders by updated_at then id and fetches every page until a short one", async () => {
+    // By id alone: a row written during the pull changes its synced_at, and would
+    // shift the pages and hide a neighbour if the pages were sorted on it.
+    it("orders by id alone and fetches every page until a short one", async () => {
       mockSupabase.auth.getSession.mockResolvedValueOnce(mockSession());
       const full = Array.from({ length: 1000 }, (_, i) => row(i));
       const chain = pagedChain([
@@ -691,12 +697,11 @@ describe("pullRemoteChanges", () => {
 
       await pullRemoteChanges();
 
-      expect(chain.order).toHaveBeenCalledWith("updated_at");
-      expect(chain.order).toHaveBeenCalledWith("id");
+      expect(vi.mocked(chain.order as () => unknown).mock.calls).toEqual([["id"], ["id"]]);
       expect(chain.range).toHaveBeenNthCalledWith(1, 0, 999);
       expect(chain.range).toHaveBeenNthCalledWith(2, 1000, 1999);
       expect(mockDb.books.put).toHaveBeenCalledTimes(1001);
-      expect(storage["tsundoku_last_synced_u1"]).toBeDefined();
+      expect(storage["tsundoku_arrival_u1"]).toBeDefined();
     });
 
     it("applies nothing and keeps the cursor when a later page fails", async () => {
@@ -712,7 +717,7 @@ describe("pullRemoteChanges", () => {
       await pullRemoteChanges();
 
       expect(mockDb.books.put).not.toHaveBeenCalled();
-      expect(storage["tsundoku_last_synced_u1"]).toBeUndefined();
+      expect(storage["tsundoku_arrival_u1"]).toBeUndefined();
     });
   });
 
@@ -812,10 +817,11 @@ describe("pullRemoteChanges", () => {
     expect(mockDb.books.put).not.toHaveBeenCalled();
   });
 
-  it("does not apply a remote delete when the local edit is strictly newer, and re-pushes it", async () => {
-    // Regression: b9d7fe8 — remote soft-delete was applied without comparing updatedAt,
-    // destroying a newer local edit
-    mockSupabase.auth.getSession.mockResolvedValue(mockSession());
+  // Decided 2026-12-23: a deletion always wins over an edit made elsewhere. This
+  // replaces the rule of b9d7fe8 (a strictly newer local edit kept the book and
+  // pushed it back), which trusted the clocks of the devices.
+  it("applies a remote delete even when the local edit is newer, and pushes nothing back", async () => {
+    mockSupabase.auth.getSession.mockResolvedValueOnce(mockSession());
     const remoteRow = {
       id: "b1",
       title: "Deleted Book",
@@ -828,21 +834,16 @@ describe("pullRemoteChanges", () => {
       updated_at: "2023-11-14T22:30:00.000Z",
       deleted_at: "2023-11-14T22:30:00.000Z", // T1
     };
-    const localBook = {
+    mockSupabase.from.mockReturnValue(mockChain({ data: [remoteRow], error: null }));
+    mockDb.books.get.mockResolvedValueOnce({
       ...testBook,
       updatedAt: new Date("2023-11-15T00:00:00.000Z").getTime(), // T2 > T1
-    };
-    const chain = mockChain({ data: [remoteRow], error: null });
-    mockSupabase.from.mockReturnValue(chain);
-    mockDb.books.get.mockResolvedValueOnce(localBook);
+    });
 
     await pullRemoteChanges();
 
-    expect(mockDb.books.delete).not.toHaveBeenCalled();
-    expect(mockDb.books.put).not.toHaveBeenCalled();
-    expect(mockDb.sync_queue.add).toHaveBeenCalledWith(
-      expect.objectContaining({ bookId: "b1", operation: "upsert", payload: localBook }),
-    );
+    expect(mockDb.books.delete).toHaveBeenCalledWith("b1");
+    expect(mockDb.sync_queue.add).not.toHaveBeenCalled();
   });
 
   it("applies a remote delete when it is newer than the local edit", async () => {
@@ -899,21 +900,48 @@ describe("pullRemoteChanges", () => {
     expect(mockDb.books.put).not.toHaveBeenCalled();
   });
 
-  it("sets localStorage cursor after successful pull", async () => {
+  it("leaves the cursor alone when the answer is empty", async () => {
+    // The cursor is a date of the server: this device has none to put there.
+    mockSupabase.auth.getSession.mockResolvedValue(mockSession());
+    mockSupabase.from.mockReturnValue(mockChain({ data: [], error: null }));
+
+    await pullRemoteChanges();
+    expect(storage["tsundoku_arrival_u1"]).toBeUndefined();
+
+    storage["tsundoku_arrival_u1"] = "2023-11-14T22:30:00.000Z";
+    await pullRemoteChanges();
+    expect(storage["tsundoku_arrival_u1"]).toBe("2023-11-14T22:30:00.000Z");
+  });
+
+  it("ignores the cursor of earlier versions, so the first pull is a full one", async () => {
+    storage["tsundoku_last_synced_u1"] = "2023-11-14T22:30:00.000Z";
     mockSupabase.auth.getSession.mockResolvedValueOnce(mockSession());
     const chain = mockChain({ data: [], error: null });
     mockSupabase.from.mockReturnValue(chain);
 
     await pullRemoteChanges();
 
-    const cursor = storage["tsundoku_last_synced_u1"];
-    expect(cursor).toBeTruthy();
-    expect(new Date(cursor).getTime()).not.toBeNaN();
+    expect(chain.gt).not.toHaveBeenCalled();
   });
 
-  it("sets cursor to max(updated_at) minus 30 s to absorb clock skew", async () => {
+  it("keeps pulling in full, without a cursor, while the schema has no synced_at", async () => {
+    mockSupabase.auth.getSession.mockResolvedValueOnce(mockSession());
+    const row = {
+      id: "b1", title: "T", author: "A", cover_url: "", stage: "tsundoku", position: 0, is_reading: false,
+      created_at: "2023-11-14T22:00:00.000Z", updated_at: "2023-11-14T22:00:00.000Z", deleted_at: null,
+    };
+    mockSupabase.from.mockReturnValue(mockChain({ data: [row], error: null }));
+
+    await pullRemoteChanges();
+
+    expect(mockDb.books.put).toHaveBeenCalledTimes(1);
+    expect(storage["tsundoku_arrival_u1"]).toBeUndefined();
+  });
+
+  it("sets cursor to max(synced_at) minus 30 s, whatever the dates of the edits", async () => {
     // Regression: cursor was set to client now(), so changes from devices with
-    // a clock slightly ahead were permanently skipped on the next pull.
+    // a clock slightly ahead were permanently skipped on the next pull. It then
+    // followed updated_at, and an edit pushed late was skipped the same way.
     mockSupabase.auth.getSession.mockResolvedValueOnce(mockSession());
     const earlierRow = {
       id: "book-a",
@@ -924,14 +952,16 @@ describe("pullRemoteChanges", () => {
       position: 0,
       is_reading: false,
       created_at: "2023-11-14T22:00:00.000Z",
-      updated_at: "2023-11-14T22:00:00.000Z",
+      updated_at: "2023-11-20T00:00:00.000Z",
+      synced_at: "2023-11-14T22:00:00.000Z",
       deleted_at: null,
     };
     const laterRow = {
       ...earlierRow,
       id: "book-b",
       title: "Later",
-      updated_at: "2023-11-14T23:00:00.000Z",
+      updated_at: "2023-11-01T00:00:00.000Z",
+      synced_at: "2023-11-14T23:00:00.000Z",
     };
     const chain = mockChain({ data: [earlierRow, laterRow], error: null });
     mockSupabase.from.mockReturnValue(chain);
@@ -939,11 +969,11 @@ describe("pullRemoteChanges", () => {
 
     await pullRemoteChanges();
 
-    const cursor = storage["tsundoku_last_synced_u1"];
+    const cursor = storage["tsundoku_arrival_u1"];
     expect(cursor).toBeTruthy();
-    // max(updated_at) = 23:00:00 → cursor = 23:00:00 - 30 s = 22:59:30
-    const maxUpdatedAt = new Date("2023-11-14T23:00:00.000Z").getTime();
-    const expectedCursor = new Date(maxUpdatedAt - 30_000).toISOString();
+    // max(synced_at) = 23:00:00 → cursor = 23:00:00 - 30 s = 22:59:30
+    const maxSyncedAt = new Date("2023-11-14T23:00:00.000Z").getTime();
+    const expectedCursor = new Date(maxSyncedAt - 30_000).toISOString();
     expect(cursor).toBe(expectedCursor);
   });
 
@@ -951,8 +981,8 @@ describe("pullRemoteChanges", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
 
     // Set an existing cursor
-    storage["tsundoku_last_synced_u1"] = "2023-11-14T00:00:00.000Z";
-    const originalCursor = storage["tsundoku_last_synced_u1"];
+    storage["tsundoku_arrival_u1"] = "2023-11-14T00:00:00.000Z";
+    const originalCursor = storage["tsundoku_arrival_u1"];
 
     mockSupabase.auth.getSession.mockResolvedValueOnce(mockSession());
     const remoteRow = {
@@ -965,6 +995,7 @@ describe("pullRemoteChanges", () => {
       is_reading: false,
       created_at: "2023-11-14T22:13:20.000Z",
       updated_at: "2023-11-14T22:30:00.000Z",
+      synced_at: "2023-11-14T22:30:00.000Z",
       deleted_at: null,
     };
     const chain = mockChain({ data: [remoteRow], error: null });
@@ -975,62 +1006,9 @@ describe("pullRemoteChanges", () => {
     await pullRemoteChanges();
 
     // Cursor should NOT have advanced
-    expect(storage["tsundoku_last_synced_u1"]).toBe(originalCursor);
+    expect(storage["tsundoku_arrival_u1"]).toBe(originalCursor);
 
     vi.restoreAllMocks();
-  });
-});
-
-// ============================================================
-// reconcileLegacyTombstones
-// ============================================================
-
-describe("reconcileLegacyTombstones", () => {
-  const storage: Record<string, string> = {};
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    // Mock localStorage (jsdom may not support .clear())
-    for (const key of Object.keys(storage)) delete storage[key];
-    vi.stubGlobal("localStorage", {
-      getItem: (key: string) => storage[key] ?? null,
-      setItem: (key: string, value: string) => { storage[key] = value; },
-      removeItem: (key: string) => { delete storage[key]; },
-    });
-  });
-
-  it("first call removes the existing cursor and sets the reconcile flag", () => {
-    storage["tsundoku_last_synced_u1"] = "2023-11-14T22:30:00.000Z";
-
-    reconcileLegacyTombstones("u1");
-
-    expect(storage["tsundoku_last_synced_u1"]).toBeUndefined();
-    expect(storage["tsundoku_tombstone_reconcile_v1_u1"]).toBeTruthy();
-  });
-
-  it("second call is a no-op: a cursor set after the first call survives", () => {
-    reconcileLegacyTombstones("u1");
-
-    // Simulate a pull that set a fresh cursor after the reconcile
-    storage["tsundoku_last_synced_u1"] = "2023-11-15T00:00:00.000Z";
-
-    reconcileLegacyTombstones("u1");
-
-    expect(storage["tsundoku_last_synced_u1"]).toBe("2023-11-15T00:00:00.000Z");
-  });
-
-  it("reconciling one user does not suppress reconcile for another, nor touch their cursor", () => {
-    storage["tsundoku_last_synced_u2"] = "2023-11-14T22:30:00.000Z";
-
-    reconcileLegacyTombstones("u1");
-
-    expect(storage["tsundoku_tombstone_reconcile_v1_u2"]).toBeUndefined();
-    expect(storage["tsundoku_last_synced_u2"]).toBe("2023-11-14T22:30:00.000Z");
-
-    reconcileLegacyTombstones("u2");
-
-    expect(storage["tsundoku_last_synced_u2"]).toBeUndefined();
-    expect(storage["tsundoku_tombstone_reconcile_v1_u2"]).toBeTruthy();
   });
 });
 
@@ -1043,6 +1021,7 @@ describe("pullRemoteChanges: legacy tombstones", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockDb.books.get.mockReset().mockResolvedValue(undefined);
     for (const key of Object.keys(storage)) delete storage[key];
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => storage[key] ?? null,
@@ -1076,36 +1055,6 @@ describe("pullRemoteChanges: legacy tombstones", () => {
     expect(chain.gt).not.toHaveBeenCalled(); // no cursor: full re-pull
     expect(mockDb.books.delete).toHaveBeenCalledWith("b1");
   });
-
-  it("does not delete a local record whose updatedAt is newer than the legacy tombstone's deletedAt", async () => {
-    mockSupabase.auth.getSession.mockResolvedValueOnce(mockSession());
-    const legacyTombstoneRow = {
-      id: "b1",
-      title: "Deleted Book",
-      author: "Author",
-      cover_url: "",
-      stage: "tsundoku",
-      position: 0,
-      is_reading: false,
-      created_at: "2023-11-14T22:13:20.000Z",
-      updated_at: "2023-11-14T22:00:00.000Z",
-      deleted_at: "2023-11-14T22:30:00.000Z", // T2
-    };
-    const localBook = {
-      ...testBook,
-      updatedAt: new Date("2023-11-15T00:00:00.000Z").getTime(), // T3 > T2
-    };
-    const chain = mockChain({ data: [legacyTombstoneRow], error: null });
-    mockSupabase.from.mockReturnValue(chain);
-    mockDb.books.get.mockResolvedValueOnce(localBook);
-
-    await pullRemoteChanges();
-
-    expect(mockDb.books.delete).not.toHaveBeenCalled();
-    expect(mockDb.sync_queue.add).toHaveBeenCalledWith(
-      expect.objectContaining({ bookId: "b1", operation: "upsert", payload: localBook }),
-    );
-  });
 });
 
 // ============================================================
@@ -1136,6 +1085,7 @@ describe("pullRemoteChanges: purged tombstones", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockDb.books.get.mockReset().mockResolvedValue(undefined);
     for (const key of Object.keys(storage)) delete storage[key];
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => storage[key] ?? null,
@@ -1146,7 +1096,7 @@ describe("pullRemoteChanges: purged tombstones", () => {
 
   it("deletes the stale local copy of a device that did not sync for over 30 days", async () => {
     // Cursor older than the delete: the incremental query still returns the row.
-    storage["tsundoku_last_synced_u1"] = "2023-11-01T00:00:00.000Z";
+    storage["tsundoku_arrival_u1"] = "2023-11-01T00:00:00.000Z";
     mockSupabase.auth.getSession.mockResolvedValueOnce(mockSession());
     const chain = mockChain({ data: [purgedRow], error: null });
     mockSupabase.from.mockReturnValue(chain);
@@ -1158,7 +1108,7 @@ describe("pullRemoteChanges: purged tombstones", () => {
 
     await pullRemoteChanges();
 
-    expect(chain.gt).toHaveBeenCalledWith("updated_at", "2023-11-01T00:00:00.000Z");
+    expect(chain.gt).toHaveBeenCalledWith("synced_at", "2023-11-01T00:00:00.000Z");
     expect(mockDb.books.delete).toHaveBeenCalledWith("b1");
     expect(mockDb.books.put).not.toHaveBeenCalled();
     expect(mockDb.sync_queue.add).not.toHaveBeenCalled();

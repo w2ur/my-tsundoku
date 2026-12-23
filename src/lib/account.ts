@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { syncCursorKey } from "./sync";
 import { db } from "./db";
 
 export type CoversCleanup =
@@ -100,6 +101,8 @@ export async function deleteAccount(): Promise<DeleteAccountResult> {
 
   // 4. Clear localStorage sync cursor
   try {
+    localStorage.removeItem(syncCursorKey(userId));
+    // The key used before 2.11.3, never read again.
     localStorage.removeItem(`tsundoku_last_synced_${userId}`);
   } catch {
     // localStorage may be unavailable

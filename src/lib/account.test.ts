@@ -123,3 +123,20 @@ describe("deleteAccount cover cleanup", () => {
     expect(mockRpc).toHaveBeenCalledWith("record_cover_leftovers", { paths: ["u1/"] });
   });
 });
+
+describe("deleteAccount sync cursor", () => {
+  it("forgets the cursor of the account, under its current and its former key", async () => {
+    mockGetSession.mockResolvedValue({ data: { session: { user: { id: "u1" } } } });
+    mockTableDelete.mockResolvedValue({ error: null });
+    mockList.mockResolvedValue({ data: [], error: null });
+    mockRpc.mockResolvedValue({ error: null });
+    const removeItem = vi.fn();
+    vi.stubGlobal("localStorage", { removeItem });
+    try {
+      await deleteAccount();
+      expect(removeItem.mock.calls.flat()).toEqual(["tsundoku_arrival_u1", "tsundoku_last_synced_u1"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

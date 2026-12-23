@@ -8,6 +8,22 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: "2.11.3",
+    date: "2026-12-23",
+    changes: {
+      fr: [
+        "Un livre supprimé sur un appareil ne revient plus depuis un autre",
+        "Une note récente n'est plus écrasée par la copie plus ancienne d'un autre appareil",
+        "Un livre ajouté hors ligne arrive bien sur vos autres appareils, même envoyé tard",
+      ],
+      en: [
+        "A book deleted on one device no longer comes back from another",
+        "A recent note is no longer overwritten by an older copy from another device",
+        "A book added offline now reaches your other devices, even when it is sent late",
+      ],
+    },
+  },
+  {
     version: "2.11.2",
     date: "2026-12-22",
     changes: {

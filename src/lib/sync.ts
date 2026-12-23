@@ -446,9 +446,15 @@ async function flushPass(): Promise<FlushResult> {
 
 // ---- Per-Device Sync Cursor ----
 
+// A date of arrival in the cloud (books.synced_at), not of edit: the key is new
+// since migration 010, so every device starts with one full pull.
+export function syncCursorKey(userId: string): string {
+  return `tsundoku_arrival_${userId}`;
+}
+
 export function resetLocalSyncCursor(userId: string): void {
   try {
-    localStorage.removeItem(`tsundoku_last_synced_${userId}`);
+    localStorage.removeItem(syncCursorKey(userId));
   } catch {
     // localStorage unavailable
   }
@@ -456,69 +462,29 @@ export function resetLocalSyncCursor(userId: string): void {
 
 function getLocalSyncCursor(userId: string): string | null {
   try {
-    return localStorage.getItem(`tsundoku_last_synced_${userId}`);
+    return localStorage.getItem(syncCursorKey(userId));
   } catch {
     return null;
   }
 }
 
-// Rows soft-deleted before d53abf6 were stamped with deleted_at only, leaving
-// updated_at stale — the incremental pull query (gt("updated_at", cursor)) can
-// never surface those tombstones to a device whose cursor is already past the
-// row's last edit. Dropping the local cursor once forces a full re-pull (see
-// the `if (localCursor)` guard in pullRemoteChanges), which returns every
-// legacy tombstone through the safe delete gate. This is self-correcting and
-// safe to do exactly once per user per device: the merge is idempotent, so
-// re-pulling rows we already have is a no-op, and any local edit strictly
-// newer than a delete still wins and gets re-pushed.
-function tombstoneReconcileKey(userId: string): string {
-  return `tsundoku_tombstone_reconcile_v1_${userId}`;
-}
-
-export function reconcileLegacyTombstones(userId: string): void {
-  try {
-    if (localStorage.getItem(tombstoneReconcileKey(userId))) return;
-  } catch {
-    return;
-  }
-
-  // Reset the cursor first — if setting the flag below fails, we simply
-  // reconcile again on the next boot (harmless and idempotent). Doing it in
-  // the reverse order could mark reconciliation done without ever resetting
-  // the cursor, permanently skipping the fix.
-  resetLocalSyncCursor(userId);
-
-  try {
-    localStorage.setItem(tombstoneReconcileKey(userId), "1");
-  } catch {
-    // localStorage unavailable
-  }
-}
-
-// Overlap window to subtract from max(updated_at) when setting the pull cursor.
-// Absorbs cross-device clock skew so changes written just-before our pull are
-// caught on the next pull. The local-vs-remote merge is idempotent, so re-pulling
-// overlapping rows is safe.
+// How far behind the newest arrival the cursor stays. synced_at is the server's
+// date for the start of a write, so a write still in progress during a pull lands
+// with a date the pull has already passed. Merging a row twice changes nothing.
 const CURSOR_OVERLAP_MS = 30_000; // 30 seconds
 
 function setLocalSyncCursor(
   userId: string,
   remoteRows: Array<Record<string, unknown>>
 ): void {
+  // The cursor only ever holds a date the server gave. Nothing received means
+  // nothing to learn from, and a schema without synced_at (before migration 010)
+  // leaves no cursor, so every pull stays a full one instead of failing.
+  const arrivals = remoteRows.map((r) => Date.parse(r.synced_at as string));
+  if (arrivals.length === 0 || arrivals.some(Number.isNaN)) return;
   try {
-    let cursor: string;
-    if (remoteRows.length > 0) {
-      const maxUpdatedAt = Math.max(
-        ...remoteRows.map((r) =>
-          r.updated_at ? new Date(r.updated_at as string).getTime() : 0
-        )
-      );
-      cursor = new Date(Math.max(0, maxUpdatedAt - CURSOR_OVERLAP_MS)).toISOString();
-    } else {
-      // No rows returned — safe to advance cursor to now (nothing was missed)
-      cursor = new Date().toISOString();
-    }
-    localStorage.setItem(`tsundoku_last_synced_${userId}`, cursor);
+    const cursor = new Date(Math.max(...arrivals) - CURSOR_OVERLAP_MS).toISOString();
+    localStorage.setItem(syncCursorKey(userId), cursor);
   } catch {
     // localStorage unavailable
   }
@@ -527,6 +493,13 @@ function setLocalSyncCursor(
 // ---- Pull ----
 
 let pulling = false;
+
+/** Books whose queued deletion or restore outranks any copy the cloud returns. */
+async function decidedHere(): Promise<string[]> {
+  return coalesceQueue(await db.sync_queue.toArray())
+    .filter((group) => group.latest.operation === "delete" || group.restoredAt)
+    .map((group) => group.bookId);
+}
 
 export async function pullRemoteChanges(): Promise<void> {
   if (!supabase || !db || pulling) return;
@@ -542,10 +515,18 @@ export async function pullRemoteChanges(): Promise<void> {
     const userId = session.user.id;
     const localCursor = getLocalSyncCursor(userId);
 
+    // The rows fetched below may predate a deletion made here, which can reach the
+    // cloud and leave the queue before they are merged: note what is here, and
+    // what is waiting to be sent, before asking.
+    const presentBefore = new Set(await db.books.toCollection().primaryKeys());
+    const decided = new Set(await decidedHere());
+
     // On first pull (no local cursor) fetch ALL books. PostgREST caps rows per
-    // request, so page through a stable order (updated_at, id) and gather every
-    // page before merging or moving the cursor: a failed page aborts the pull
-    // with nothing applied, instead of advancing the cursor past unread rows.
+    // request, so page through and gather every page before merging or moving the
+    // cursor: a failed page aborts the pull with nothing applied, instead of
+    // advancing the cursor past unread rows. The order is the id alone: a row
+    // written during the pull changes its synced_at, and sorting on it would shift
+    // the pages and skip a neighbour.
     const remoteRows: Array<Record<string, unknown>> = [];
     for (let page = 0; ; page++) {
       let query = supabase
@@ -554,11 +535,10 @@ export async function pullRemoteChanges(): Promise<void> {
         .eq("user_id", userId);
 
       if (localCursor) {
-        query = query.gt("updated_at", localCursor);
+        query = query.gt("synced_at", localCursor);
       }
 
       const { data, error } = await query
-        .order("updated_at")
         .order("id")
         .range(page * REMOTE_PAGE_SIZE, (page + 1) * REMOTE_PAGE_SIZE - 1);
 
@@ -567,29 +547,29 @@ export async function pullRemoteChanges(): Promise<void> {
       if (data.length < REMOTE_PAGE_SIZE) break;
     }
 
+    // Read again: a restore or a deletion may have been queued meanwhile.
+    for (const id of await decidedHere()) decided.add(id);
+
     let allSucceeded = true;
 
     for (const row of remoteRows) {
       try {
         const remoteBook = mapSupabaseToBook(row);
-        const localBook = await db.books.get(remoteBook.id);
+        if (decided.has(remoteBook.id)) continue;
 
         if (remoteBook.deletedAt) {
-          // Compare against deletedAt, not updatedAt: rows soft-deleted before the
-          // updated_at stamping fix carry a stale updated_at, so deletedAt is the
-          // only accurate record of when the delete happened. Tie-break: a local
-          // edit strictly newer than the delete wins; equal timestamps let the
-          // delete win. When the local edit wins, re-push it so the remote row is
-          // resurrected instead of silently dropping the divergence.
-          if (!localBook || remoteBook.deletedAt >= localBook.updatedAt) {
-            await db.books.delete(remoteBook.id);
-          } else {
-            await enqueueUpsert(localBook);
-          }
+          // A deletion always wins, whatever the dates: comparing them would let
+          // a device whose clock runs ahead keep the book and push it back.
+          await db.books.delete(remoteBook.id);
           continue;
         }
 
-        if (!localBook || remoteBook.updatedAt > localBook.updatedAt) {
+        // Here before the request and gone now: deleted here during the pull.
+        const localBook = await db.books.get(remoteBook.id);
+        const takeRemote = localBook
+          ? remoteBook.updatedAt > localBook.updatedAt
+          : !presentBefore.has(remoteBook.id);
+        if (takeRemote) {
           await db.books.put(remoteBook);
         }
       } catch (err) {
