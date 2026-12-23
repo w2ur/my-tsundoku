@@ -509,18 +509,41 @@ function getLocalSyncCursor(userId: string): string | null {
 // with a date the pull has already passed. Merging a row twice changes nothing.
 const CURSOR_OVERLAP_MS = 30_000; // 30 seconds
 
+// The newest arrival seen by the last pull that moved the cursor, and when that pull
+// ended, on a clock nobody can set. In memory: a reload costs one more overlap.
+let lastSeen: { userId: string; arrival: number; endedAt: number } | null = null;
+
+/** `firstPage` and not every row: one written after its page was read is not in it. */
 function setLocalSyncCursor(
   userId: string,
-  remoteRows: Array<Record<string, unknown>>
+  firstPage: Array<Record<string, unknown>>,
+  startedAt: number
 ): void {
   // The cursor only ever holds a date the server gave. Nothing received means
   // nothing to learn from, and a schema without synced_at (before migration 010)
   // leaves no cursor, so every pull stays a full one instead of failing.
-  const arrivals = remoteRows.map((r) => Date.parse(r.synced_at as string));
+  const arrivals = firstPage.map((r) => Date.parse(r.synced_at as string));
   if (arrivals.length === 0 || arrivals.some(Number.isNaN)) return;
+  const arrival = Math.max(...arrivals);
+
+  // Seen again by a pull that started a whole overlap after another had ended: any
+  // write dated up to there has landed and has just been read. Without this, every
+  // pull would download the last batch again, the whole library after an import.
+  // The extra millisecond covers the microseconds a JavaScript date drops.
+  const settled =
+    lastSeen?.userId === userId &&
+    lastSeen.arrival === arrival &&
+    startedAt - lastSeen.endedAt >= CURSOR_OVERLAP_MS;
+  if (lastSeen?.userId !== userId || lastSeen.arrival !== arrival) {
+    lastSeen = { userId, arrival, endedAt: performance.now() };
+  }
+
   try {
-    const cursor = new Date(Math.max(...arrivals) - CURSOR_OVERLAP_MS).toISOString();
-    localStorage.setItem(syncCursorKey(userId), cursor);
+    const cursor = settled ? arrival + 1 : arrival - CURSOR_OVERLAP_MS;
+    // Never back over what a settled cursor has already left behind.
+    const current = Date.parse(getLocalSyncCursor(userId) ?? "");
+    if (current >= cursor) return;
+    localStorage.setItem(syncCursorKey(userId), new Date(cursor).toISOString());
   } catch {
     // localStorage unavailable
   }
@@ -552,6 +575,7 @@ export async function pullRemoteChanges(): Promise<void> {
   try {
     const userId = session.user.id;
     const localCursor = getLocalSyncCursor(userId);
+    const startedAt = performance.now();
 
     // The rows fetched below may predate a deletion made here, which can reach the
     // cloud and leave the queue before they are merged: note what is here, and
@@ -629,7 +653,7 @@ export async function pullRemoteChanges(): Promise<void> {
 
     // Only advance cursor if all writes succeeded — otherwise retry on next pull
     if (allSucceeded) {
-      setLocalSyncCursor(userId, remoteRows);
+      setLocalSyncCursor(userId, remoteRows.slice(0, REMOTE_PAGE_SIZE), startedAt);
 
       await supabase.from("sync_metadata").upsert({
         user_id: userId,

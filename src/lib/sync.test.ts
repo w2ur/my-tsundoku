@@ -704,6 +704,23 @@ describe("pullRemoteChanges", () => {
       expect(storage["tsundoku_arrival_u1"]).toBeDefined();
     });
 
+    // A book of the first page written while the next ones are read is not in the
+    // answer: the cursor must stay before it, however recent the later pages are.
+    it("sets the cursor from the first page alone", async () => {
+      mockSupabase.auth.getSession.mockResolvedValueOnce(mockSession());
+      const full = Array.from({ length: 1000 }, (_, i) => row(i));
+      mockSupabase.from.mockReturnValue(
+        pagedChain([
+          { data: full, error: null },
+          { data: [{ ...row(1000), synced_at: "2023-11-14T23:30:00.000Z" }], error: null },
+        ]),
+      );
+
+      await pullRemoteChanges();
+
+      expect(storage["tsundoku_arrival_u1"]).toBe("2023-11-14T22:29:30.000Z");
+    });
+
     it("applies nothing and keeps the cursor when a later page fails", async () => {
       mockSupabase.auth.getSession.mockResolvedValueOnce(mockSession());
       const full = Array.from({ length: 1000 }, (_, i) => row(i));
