@@ -168,6 +168,33 @@ describe("what one device sends reaches the other", () => {
   });
 });
 
+describe("two edits that carry the same date", () => {
+  // A copy dated ahead: every later edit is dated one millisecond after it.
+  it("leave both devices with the one the cloud kept", async () => {
+    await start({ clockOfB: 30 });
+    await b.run(() => b.books.updateBook(x.id, { notes: "ahead" }));
+    await a.sync();
+    b.close();
+    b = await cloud.device("B, clock set right");
+    await b.sync();
+
+    await a.run(() => a.books.updateBook(x.id, { notes: "from A" }));
+    await b.run(() => b.books.updateBook(x.id, { notes: "from B" }));
+    await syncBoth();
+    expect((await cloud.row(x.id))?.notes).toBe("from B");
+    expect((await a.book(x.id))?.notes).toBe("from B");
+    expect((await b.book(x.id))?.notes).toBe("from B");
+  });
+
+  it("do not undo the local renumbering that adding a book causes", async () => {
+    await start();
+    await a.run(() => a.books.addBook(newBook("first")));
+    const order = (await a.books.getAllBooks()).map((book) => [book.id, book.position]);
+    await a.resync();
+    expect((await a.books.getAllBooks()).map((book) => [book.id, book.position])).toEqual(order);
+  });
+});
+
 describe("a restored backup", () => {
   it.each(["merge", "replace"] as const)("brings a deleted book back everywhere (%s)", async (mode) => {
     await start();

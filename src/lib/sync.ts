@@ -494,11 +494,13 @@ function setLocalSyncCursor(
 
 let pulling = false;
 
-/** Books whose queued deletion or restore outranks any copy the cloud returns. */
-async function decidedHere(): Promise<string[]> {
-  return coalesceQueue(await db.sync_queue.toArray())
-    .filter((group) => group.latest.operation === "delete" || group.restoredAt)
-    .map((group) => group.bookId);
+/** A queued deletion or restore outranks any copy the cloud returns. */
+const isDecidedHere = (group: QueueGroup) => group.latest.operation === "delete" || !!group.restoredAt;
+
+/** Same book, apart from its position. */
+function sameContent(one: Book, other: Book): boolean {
+  const content = (book: Book) => JSON.stringify(mapBookToSupabase({ ...book, position: 0 }, ""));
+  return content(one) === content(other);
 }
 
 export async function pullRemoteChanges(): Promise<void> {
@@ -519,7 +521,7 @@ export async function pullRemoteChanges(): Promise<void> {
     // cloud and leave the queue before they are merged: note what is here, and
     // what is waiting to be sent, before asking.
     const presentBefore = new Set(await db.books.toCollection().primaryKeys());
-    const decided = new Set(await decidedHere());
+    const queuedBefore = coalesceQueue(await db.sync_queue.toArray());
 
     // On first pull (no local cursor) fetch ALL books. PostgREST caps rows per
     // request, so page through and gather every page before merging or moving the
@@ -547,8 +549,10 @@ export async function pullRemoteChanges(): Promise<void> {
       if (data.length < REMOTE_PAGE_SIZE) break;
     }
 
-    // Read again: a restore or a deletion may have been queued meanwhile.
-    for (const id of await decidedHere()) decided.add(id);
+    // Read again: something may have been queued meanwhile.
+    const queued = [...queuedBefore, ...coalesceQueue(await db.sync_queue.toArray())];
+    const pending = new Set(queued.map((group) => group.bookId));
+    const decided = new Set(queued.filter(isDecidedHere).map((group) => group.bookId));
 
     let allSucceeded = true;
 
@@ -571,6 +575,15 @@ export async function pullRemoteChanges(): Promise<void> {
           : !presentBefore.has(remoteBook.id);
         if (takeRemote) {
           await db.books.put(remoteBook);
+        } else if (
+          // Two edits can carry the same date (each is dated just after a copy that
+          // came from a clock running ahead). The cloud kept the last one sent. The
+          // position stays: adding a book renumbers its neighbours here only.
+          localBook?.updatedAt === remoteBook.updatedAt &&
+          !pending.has(remoteBook.id) &&
+          !sameContent(localBook, remoteBook)
+        ) {
+          await db.books.put({ ...remoteBook, position: localBook.position });
         }
       } catch (err) {
         console.error("pullRemoteChanges: failed to write book", row.id, err);
