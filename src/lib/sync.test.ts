@@ -390,6 +390,23 @@ describe("flushQueue", () => {
     expect(mockDb.sync_queue.delete).toHaveBeenCalledWith(1);
   });
 
+  it("announces a restore only for a book that comes from a backup", async () => {
+    mockSupabase.auth.getSession.mockResolvedValue(mockSession());
+    const restoredAt = "2026-01-01T00:00:00.000Z";
+    mockDb.sync_queue.toArray.mockResolvedValueOnce([
+      { id: 1, bookId: "b1", operation: "upsert", payload: testBook, createdAt: 1, restoredAt },
+      { id: 2, bookId: "b2", operation: "upsert", payload: { ...testBook, id: "b2" }, createdAt: 2 },
+    ]);
+    const chain = mockChain({ error: null, status: 201 });
+    mockSupabase.from.mockReturnValue(chain);
+
+    await flushQueue();
+
+    const rows = vi.mocked(chain.upsert as (rows: Record<string, unknown>[]) => unknown).mock.calls[0][0];
+    expect(rows[0].restored_at).toBe(restoredAt);
+    expect(rows[1]).not.toHaveProperty("restored_at");
+  });
+
   it("processes delete: calls supabase update with deleted_at", async () => {
     mockSupabase.auth.getSession.mockResolvedValueOnce(mockSession());
     mockDb.sync_queue.toArray.mockResolvedValueOnce([

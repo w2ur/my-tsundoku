@@ -11,6 +11,15 @@ async function markEntered(): Promise<void> {
   await persistEnteredApp();
 }
 
+/**
+ * The date of an edit made now to a copy last dated `previous`. The cloud refuses
+ * a copy older than its own, so an edit must be dated after what it edits, even
+ * when that copy came from a device whose clock runs ahead.
+ */
+function editDate(previous = 0): number {
+  return Math.max(Date.now(), previous + 1);
+}
+
 export async function addBook(
   data: Pick<Book, "title" | "author" | "coverUrl"> & {
     stage?: Stage;
@@ -60,7 +69,8 @@ export async function updateBook(
   id: string,
   data: Partial<Pick<Book, "title" | "author" | "coverUrl" | "stage" | "notes" | "storeUrl" | "isbn" | "isReading" | "olWorkId">>
 ): Promise<void> {
-  await db.books.update(id, { ...data, updatedAt: Date.now() });
+  const previous = await db.books.get(id);
+  await db.books.update(id, { ...data, updatedAt: editDate(previous?.updatedAt) });
   const updated = await db.books.get(id);
   if (updated) enqueueUpsert(updated);
 }
@@ -115,8 +125,11 @@ export async function importBooks(
     await db.books.clear();
   }
   await db.books.bulkPut(booksWithPosition);
+  // One value per import: it tells the cloud that bringing a deleted book back,
+  // or an older copy over a newer one, is what the user asked for.
+  const restoredAt = new Date().toISOString();
   for (const book of booksWithPosition) {
-    enqueueUpsert(book);
+    enqueueUpsert(book, restoredAt);
   }
   if (booksWithPosition.length > 0) await markEntered();
 }
@@ -141,7 +154,6 @@ export async function moveBookToPosition(
   if (!book) return;
 
   const sourceStage = book.stage;
-  const now = Date.now();
 
   // Get books in target stage sorted by position
   const targetBooks = allBooks
@@ -162,7 +174,7 @@ export async function moveBookToPosition(
         db.books.update(id, {
           ...(sourceStage !== targetStage && { stage: targetStage }),
           position: i,
-          updatedAt: now,
+          updatedAt: editDate(book.updatedAt),
         })
       );
     } else {
@@ -200,13 +212,9 @@ export async function markAsReading(bookId: string): Promise<void> {
   const book = await db.books.get(bookId);
   if (!book) return;
   await moveBookToPosition(bookId, book.stage, 0);
-  await db.books.update(bookId, { isReading: true, updatedAt: Date.now() });
-  const updated = await db.books.get(bookId);
-  if (updated) enqueueUpsert(updated);
+  await updateBook(bookId, { isReading: true });
 }
 
 export async function unmarkReading(bookId: string): Promise<void> {
-  await db.books.update(bookId, { isReading: false, updatedAt: Date.now() });
-  const updated = await db.books.get(bookId);
-  if (updated) enqueueUpsert(updated);
+  await updateBook(bookId, { isReading: false });
 }

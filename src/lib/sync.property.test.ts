@@ -108,6 +108,7 @@ describe("coalesceQueue property tests", () => {
         bookId: fc.constantFrom("a", "b", "c", "d"),
         operation: fc.constantFrom<"upsert" | "delete">("upsert", "delete"),
         position: fc.integer({ min: 0, max: 1000 }),
+        restored: fc.boolean(),
       }),
       { maxLength: 40 },
     )
@@ -118,6 +119,7 @@ describe("coalesceQueue property tests", () => {
         operation: item.operation,
         payload: { id: item.bookId, position: item.position },
         createdAt: index,
+        ...(item.restored && { restoredAt: `restore-${index}` }),
       })),
     );
 
@@ -131,6 +133,20 @@ describe("coalesceQueue property tests", () => {
         for (const group of groups) {
           const own = entries.filter((e) => e.bookId === group.bookId);
           expect(group.latest).toBe(own[own.length - 1]);
+        }
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  // A restored book edited before it was sent is still a restore: losing the mark
+  // would have the cloud refuse it as an old copy of a deleted book.
+  it("keeps the newest restore of a book, whatever was queued after it", () => {
+    fc.assert(
+      fc.property(arbEntries, (entries) => {
+        for (const group of coalesceQueue(entries)) {
+          const restores = entries.filter((e) => e.bookId === group.bookId && e.restoredAt);
+          expect(group.restoredAt).toBe(restores.at(-1)?.restoredAt);
         }
       }),
       { numRuns: 500 },

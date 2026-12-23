@@ -138,6 +138,31 @@ describe("updateBook", () => {
   });
 });
 
+// The cloud refuses a copy older than its own (migration 010): an edit made on a slow
+// clock must still be dated after the copy it edits.
+describe("date of an edit", () => {
+  const ahead = Date.now() + 10 * 60_000;
+  const book = makeBook({ id: "b", stage: "tsundoku", position: 0, updatedAt: ahead });
+
+  it.each([
+    ["updateBook", () => updateBook("b", { notes: "n" })],
+    ["unmarkReading", () => unmarkReading("b")],
+    ["moveBookToPosition", () => moveBookToPosition("b", "bibliotheque", 0)],
+  ])("%s dates it just after a copy dated ahead of this device", async (_, edit) => {
+    mockGet.mockResolvedValue(book);
+    mockToArray.mockResolvedValue([book]);
+    await edit();
+    expect(mockUpdate).toHaveBeenCalledWith("b", expect.objectContaining({ updatedAt: ahead + 1 }));
+  });
+
+  it("uses the clock of the device otherwise", async () => {
+    mockGet.mockResolvedValue({ ...book, updatedAt: 1000 });
+    const start = Date.now();
+    await updateBook("b", { notes: "n" });
+    expect(mockUpdate.mock.calls[0][1].updatedAt).toBeGreaterThanOrEqual(start);
+  });
+});
+
 describe("deleteBook", () => {
   it("calls delete with the correct id", async () => {
     mockDelete.mockResolvedValue(undefined);
@@ -218,8 +243,11 @@ describe("importBooks", () => {
 
     expect(mockEnqueueDelete).not.toHaveBeenCalled();
     expect(mockEnqueueUpsert).toHaveBeenCalledTimes(2);
-    expect(mockEnqueueUpsert).toHaveBeenCalledWith(booksToImport[0]);
-    expect(mockEnqueueUpsert).toHaveBeenCalledWith(booksToImport[1]);
+    // Announced as a restore, with one date for the whole import.
+    const restoredAt = mockEnqueueUpsert.mock.calls[0][1];
+    expect(new Date(restoredAt).toISOString()).toBe(restoredAt);
+    expect(mockEnqueueUpsert).toHaveBeenCalledWith(booksToImport[0], restoredAt);
+    expect(mockEnqueueUpsert).toHaveBeenCalledWith(booksToImport[1], restoredAt);
   });
 
   it("enqueues deletes for pre-existing books and upserts for imported books in replace mode", async () => {
@@ -240,7 +268,15 @@ describe("importBooks", () => {
     expect(mockEnqueueDelete).toHaveBeenCalledWith("old-1");
     expect(mockEnqueueDelete).toHaveBeenCalledWith("old-2");
     expect(mockEnqueueUpsert).toHaveBeenCalledTimes(1);
-    expect(mockEnqueueUpsert).toHaveBeenCalledWith(booksToImport[0]);
+    expect(mockEnqueueUpsert).toHaveBeenCalledWith(booksToImport[0], expect.any(String));
+  });
+
+  it("announces no restore for an ordinary addition or edit", async () => {
+    mockGet.mockResolvedValue(mockBooks[0]);
+    await addBook({ title: "A", author: "X", coverUrl: "" });
+    await updateBook("1", { notes: "n" });
+    expect(mockEnqueueUpsert).toHaveBeenCalledTimes(2);
+    for (const call of mockEnqueueUpsert.mock.calls) expect(call).toHaveLength(1);
   });
 });
 

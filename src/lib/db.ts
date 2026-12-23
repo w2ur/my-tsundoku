@@ -7,6 +7,8 @@ export interface SyncQueueEntry {
   operation: "upsert" | "delete";
   payload: Partial<Book>;
   createdAt: number;
+  /** Set when a backup is restored: the only push allowed to undo a deletion. */
+  restoredAt?: string;
 }
 
 /**

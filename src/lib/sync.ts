@@ -101,13 +101,15 @@ export async function getSyncFailures(): Promise<SyncFailure[]> {
 
 // ---- Queue Operations ----
 
-export async function enqueueUpsert(book: Book): Promise<void> {
+/** `restoredAt` is for backup restores only: see importBooks. */
+export async function enqueueUpsert(book: Book, restoredAt?: string): Promise<void> {
   if (typeof window === "undefined" || !db) return;
   await db.sync_queue.add({
     bookId: book.id,
     operation: "upsert",
     payload: book,
     createdAt: Date.now(),
+    ...(restoredAt && { restoredAt }),
   });
   flushQueue();
 }
@@ -151,6 +153,8 @@ export interface QueueGroup {
   latest: SyncQueueEntry;
   /** Ids of all the book's entries, to clear once `latest` is settled. */
   ids: number[];
+  /** The newest restore among the entries, kept when the book is edited after it. */
+  restoredAt?: string;
 }
 
 /**
@@ -170,11 +174,13 @@ export function coalesceQueue(entries: SyncQueueEntry[]): QueueGroup[] {
     const group = groups.get(entry.bookId);
     if (group) {
       group.latest = entry;
+      group.restoredAt = entry.restoredAt ?? group.restoredAt;
       if (entry.id !== undefined) group.ids.push(entry.id);
     } else {
       groups.set(entry.bookId, {
         bookId: entry.bookId,
         latest: entry,
+        restoredAt: entry.restoredAt,
         ids: entry.id !== undefined ? [entry.id] : [],
       });
     }
@@ -344,7 +350,7 @@ async function flushPass(): Promise<FlushResult> {
 
   type PendingUpsert = {
     group: QueueGroup;
-    row: ReturnType<typeof mapBookToSupabase>;
+    row: ReturnType<typeof mapBookToSupabase> & { restored_at?: string };
     size: number;
   };
   const upserts: PendingUpsert[] = [];
@@ -366,7 +372,10 @@ async function flushPass(): Promise<FlushResult> {
         await refuse(group, 0, check.reason);
         continue;
       }
-      const row = mapBookToSupabase(group.latest.payload as Book, userId);
+      const row = {
+        ...mapBookToSupabase(group.latest.payload as Book, userId),
+        ...(group.restoredAt && { restored_at: group.restoredAt }),
+      };
       upserts.push({ group, row, size: JSON.stringify(row).length });
     } catch (err) {
       keepAfterThrow([group], err);
@@ -407,6 +416,7 @@ async function flushPass(): Promise<FlushResult> {
 
   for (const group of deletes) {
     try {
+      // The server replaces both dates with its own (migration 010).
       const now = new Date().toISOString();
       const res: Response = await client
         .from("books")
