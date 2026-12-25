@@ -18,7 +18,7 @@
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
-    "@serwist/next": "^9.5.13",
+    "@serwist/next": "^9.5.15",
     "@supabase/supabase-js": "^2.98.0",
     "@zxing/browser": "^0.1.5",
     "@zxing/library": "^0.21.3",
@@ -29,12 +29,12 @@
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-image-crop": "^11.0.10",
-    "serwist": "^9.5.13",
+    "serwist": "^9.5.15",
     "uuid": "^13.0.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.4.6",
-    "@serwist/cli": "^9.5.13",
+    "@serwist/cli": "^9.5.15",
     "@tailwindcss/postcss": "^4",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
@@ -55,6 +55,6 @@
     "vitest": "^4.0.18"
   },
   "overrides": {
-    "zod@^4.0.0": "^4.6.7"
+    "semver@7.8.5": "^7.8.6"
   }
 }
